@@ -100,7 +100,11 @@ def test_corrected_snapshot_for_the_same_date_is_applied(spark, table):
     loader.load(snapshot(spark, 1, [(1, "A"), (2, "B")]), table, "id")
     loader.load(snapshot(spark, 5, [(1, "A"), (2, "B")]), table, "id")
     corrected = snapshot(spark, 5, [(1, "C"), (2, "B")])
-    expected = [(1, "A", JAN(1), JAN(5)), (1, "C", JAN(5), OPEN), (2, "B", JAN(1), OPEN)]
+    expected = [
+        (1, "A", JAN(1), JAN(5)),
+        (1, "C", JAN(5), OPEN),
+        (2, "B", JAN(1), OPEN),
+    ]
     assert history(loader.load(corrected, table, "id")) == expected
     assert history(loader.load(corrected, table, "id")) == expected
 
