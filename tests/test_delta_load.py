@@ -65,8 +65,8 @@ def test_initial_load_does_not_overwrite_existing_table():
     spark = MagicMock()
     spark.catalog.tableExists.return_value = False
     loader = SCD2Loader(spark)
-    loader._process = MagicMock()
-    changes = loader._process.return_value
+    changes = MagicMock()
+    loader._process = MagicMock(return_value=(changes, 5))
     result = loader.load(MagicMock(), "catalog.schema.dim", "id")
     changes.drop.assert_called_once_with("upsert_flag")
     writer = changes.drop.return_value.write
@@ -86,8 +86,9 @@ def test_existing_load_uses_full_target_and_custom_version_key():
     target = spark.table.return_value
     target.columns = ["id", "start", "end"]
     loader = SCD2Loader(spark)
-    loader._process = MagicMock()
-    loader._process.return_value.columns = [
+    changes = MagicMock()
+    loader._process = MagicMock(return_value=(changes, 5))
+    changes.columns = [
         *target.columns,
         "snapshot_date",
         "upsert_flag",
@@ -102,7 +103,7 @@ def test_existing_load_uses_full_target_and_custom_version_key():
         )
     assert loader._process.call_args.args[:2] == (source, target)
     merge.assert_called_once_with(
-        spark, loader._process.return_value, "dim", ["id"], "start", target.columns
+        spark, changes, "dim", ["id"], "start", target.columns
     )
 
 
@@ -111,8 +112,9 @@ def test_load_rejects_missing_output_columns_even_for_empty_target():
     spark.catalog.tableExists.return_value = True
     spark.table.return_value.columns = ["id", "valid_from", "valid_until"]
     loader = SCD2Loader(spark)
-    loader._process = MagicMock()
-    loader._process.return_value.columns = [
+    changes = MagicMock()
+    loader._process = MagicMock(return_value=(changes, 5))
+    changes.columns = [
         "id",
         "valid_from",
         "valid_until",
@@ -121,4 +123,4 @@ def test_load_rejects_missing_output_columns_even_for_empty_target():
     ]
     with pytest.raises(DataValidationError, match="missing SCD2 output columns"):
         loader.load(MagicMock(), "dim", "id")
-    spark.sql.assert_not_called()
+    assert not any("MERGE" in call.args[0] for call in spark.sql.call_args_list)

@@ -93,7 +93,15 @@ All transformation options are supported, including custom SCD column names,
 business and metadata columns; `snapshot_date` is optional. Schema evolution is
 not performed. Use an existing schema and a Delta-enabled Spark session. Serialize
 writers to the same dimension because transformation reads precede the atomic merge.
-Empty or stale batches follow the existing transformer's validation rules.
+Empty batches follow the existing transformer's validation rules.
+
+`load()` records the latest snapshot date in the table property
+`loadx.last_snapshot_micros` (epoch microseconds), so a batch older than the last load
+raises `OldDataExceptionError` even if that load changed nothing. Setting the property
+needs permission to alter the table (`MODIFY` in Unity Catalog). Tables written by
+earlier versions get the property on their next load. To replay older snapshots on
+purpose, first remove the newer versions from the table, then run
+`ALTER TABLE ... UNSET TBLPROPERTIES ('loadx.last_snapshot_micros')`.
 
 The Databricks Asset Bundle in `databricks.yml` builds and deploys the library
 wheel and a serverless notebook job. Deploy and run it with:
@@ -119,7 +127,8 @@ uniquely named table.
 | Required columns | The retained source attributes plus `valid_from` and `valid_until`; `snapshot_date` is optional in the target. With `enable_latest_record_flag=True`, pass the full history with all configured SCD2 output columns. |
 | Eligible records | Current records, where `valid_until` equals `open_end_date` (or is null when `open_end_date=None`). A reappearing key also emits a `U` row clearing its previous closed version's latest flag, when enabled. Historical dates and attributes are preserved. |
 | One current record per key | A target with more than one current record for a business key is rejected with `DataValidationError`. |
-| Freshness | A source older than the latest target `valid_from` raises `OldDataExceptionError`. Source rows dated on or before that date are ignored. |
+| Freshness | A source older than the latest target `valid_from` or closed `valid_until` raises `OldDataExceptionError`. Source rows dated on or before the latest `valid_from` are ignored. If the previous load changed nothing, the target holds no trace of its date, so only `load()` can detect a late snapshot after it. |
+| Open end date | Use the same `open_end_date` for every load. If the target has rows with a true `active_flag` whose `valid_until` differs from it, the load raises `DataValidationError`. |
 | Applying the output | Merge on business keys plus `valid_from`: update `U` rows, insert `I` rows. |
 
 ### Source Type
@@ -197,7 +206,7 @@ the loader should backfill `row_hash` using the new format before comparing them
 | `df_tgt` | `DataFrame \| None` | `None` | Existing SCD2 table for incremental loads. See [Target contract](#target-contract) |
 | `ignore_columns` | `list[str] \| None` | `None` | Columns excluded from hash-based change detection |
 | `non_copy_fields` | `list[str] \| None` | `None` | Source columns excluded from the output |
-| `open_end_date` | `datetime \| None` | `9999-12-31` | `valid_until` value for currently active records |
+| `open_end_date` | `datetime \| None` | `9999-12-31` | `valid_until` value for currently active records. Naive values use `spark.sql.session.timeZone`; time-zone-aware values are exact instants |
 | `scd_columns` | `SCD2ColumnNames \| dict[str, str] \| None` | `None` | Override default SCD2 output column names |
 | `enable_latest_record_flag` | `bool` | `False` | When `True`, adds a `latest_record_flag` column marking the most recent record per business key |
 | `source_type` | `SourceType` | `SourceType.FULL` | `FULL` for complete snapshots (deletion detection enabled, `delete_flag` included). `INCREMENTAL` for feeds that only contain new/changed records (deletion detection skipped, `delete_flag` omitted) |

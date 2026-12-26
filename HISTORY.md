@@ -4,6 +4,16 @@ Changelog
 Unreleased
 ----------
 
+- Add `SCD2Loader.load()` to transform a snapshot and merge it into a Delta table.
+- Reject late snapshots that previously created overlapping versions. Closed
+  `valid_until` dates now count towards freshness, and `load()` records the latest
+  snapshot date in the table property `loadx.last_snapshot_micros`, which needs
+  permission to alter the table. `OldDataExceptionError` now reports both dates.
+- Interpret a naive `open_end_date` in the Spark session time zone instead of the
+  Python process time zone, so running from another machine no longer inserts
+  unchanged rows again. Targets whose active rows do not match `open_end_date` are
+  rejected. If this affects an existing table, pass the stored end date as a
+  time-zone-aware `open_end_date`.
 - Normalize snapshot dates to `TimestampType` before validation and processing.
   Support dates, timestamps, timestamp_ntz values and parseable strings; reject
   malformed strings in either ANSI mode and reject unsupported types. Document

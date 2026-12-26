@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING
 
 import pyspark.sql.functions as f
 from pyspark.sql.types import DateType, StringType, TimestampNTZType, TimestampType
@@ -32,7 +33,7 @@ from loadx.scd2.config import (
 )
 
 if TYPE_CHECKING:
-    from pyspark.sql import DataFrame
+    from pyspark.sql import Column, DataFrame
     from pyspark.sql.window import WindowSpec
 
     from loadx.scd2.config import SCD2Config
@@ -167,10 +168,11 @@ def normalize_snapshot_dates(df_src: DataFrame, date_column: str) -> DataFrame:
     return df_src.withColumn(date_column, normalized)
 
 
-def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> None:
+def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> int:
     """Reject null keys/dates and rows that conflict on business key + snapshot date.
 
     Exact duplicate rows are allowed; they are collapsed later in the pipeline.
+    Returns the latest snapshot date in epoch microseconds, computed in the same scan.
     """
     keys = [*config.business_keys, config.date_column]
     df = df_src.drop(*config.non_copy_fields) if config.non_copy_fields else df_src
@@ -182,9 +184,10 @@ def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> None:
         f.sum(f.when(~has_null & (f.col(count_column) > 1), 1).otherwise(0)).alias(
             "conflicts"
         ),
+        _max_micros(f.col(config.date_column)).alias("latest_snapshot"),
     ).first()
     if stats is None:
-        return
+        raise EmptyDataExceptionError
 
     if stats["null_rows"]:
         raise DataValidationError(
@@ -204,6 +207,7 @@ def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> None:
             f"have conflicting rows with different values, e.g. {sample}. Deduplicate "
             "the source so each key has at most one row per snapshot."
         )
+    return int(stats["latest_snapshot"])
 
 
 def validate_target(
@@ -219,6 +223,7 @@ def validate_target(
     missing = [c for c in required if c not in df_tgt.columns]
     if missing:
         raise DataValidationError(f"Target DataFrame is missing columns: {missing}")
+    _validate_target_open_end_date(df_tgt, config)
 
     count_column = _temporary_column(config.business_keys, "_validation_count")
     duplicated = (
@@ -237,17 +242,56 @@ def validate_target(
         )
 
 
-def validate_data_freshness(
-    df_src: DataFrame, df_tgt: DataFrame, config: SCD2Config
-) -> Any:
-    tgt_max = _get_max_date(df_tgt, config.scd_columns.valid_from)
-    src_max = _get_max_date(df_src, config.date_column)
-    if src_max < tgt_max:
-        logger.error(
-            "Source data (%s) is older than target data (%s)", src_max, tgt_max
+def _validate_target_open_end_date(df_tgt: DataFrame, config: SCD2Config) -> None:
+    """Reject targets whose active rows would not be recognised as active.
+
+    Every key would otherwise look new and be inserted a second time.
+    """
+    active_flag = config.scd_columns.active_flag
+    if active_flag not in df_tgt.columns:
+        return
+    unrecognised = df_tgt.filter(f.col(active_flag) & ~_is_active(config))
+    if not unrecognised.isEmpty():
+        raise DataValidationError(
+            f"Target has rows with {active_flag} = true whose "
+            f"{config.scd_columns.valid_until} differs from open_end_date "
+            f"({config.open_end_date}). Use the open_end_date and Spark session time "
+            "zone the target was written with. A time-zone-aware open_end_date "
+            "matches an exact instant."
         )
-        raise OldDataExceptionError
-    return tgt_max
+
+
+def validate_data_freshness(
+    latest_snapshot: int,
+    df_tgt: DataFrame,
+    config: SCD2Config,
+    last_loaded_snapshot: int | None = None,
+) -> tuple[int, int]:
+    """Reject a source older than the last snapshot known to be in the target.
+
+    `valid_from` alone does not advance when a load only closes versions, so closed
+    `valid_until` values count too. A load without any changes leaves no trace in the
+    rows; only `last_loaded_snapshot` covers that case.
+
+    Returns the latest `valid_from` and the last known snapshot in epoch microseconds.
+    """
+    row = df_tgt.agg(
+        _max_micros(f.col(config.scd_columns.valid_from)).alias("valid_from"),
+        _max_micros(
+            f.when(~_is_active(config), f.col(config.scd_columns.valid_until))
+        ).alias("closed"),
+    ).first()
+    if row is None or row["valid_from"] is None:
+        raise DataValidationError(
+            f"Target has no value in {config.scd_columns.valid_from}"
+        )
+    known = (row["valid_from"], row["closed"], last_loaded_snapshot)
+    last_snapshot = max(value for value in known if value is not None)
+    if latest_snapshot < last_snapshot:
+        raise OldDataExceptionError(
+            _format_micros(latest_snapshot), _format_micros(last_snapshot)
+        )
+    return row["valid_from"], last_snapshot
 
 
 # ---------------------------------------------------------------------------
@@ -255,9 +299,36 @@ def validate_data_freshness(
 # ---------------------------------------------------------------------------
 
 
-def _get_max_date(df: DataFrame, date_column: str) -> Any:
-    row = df.agg(f.max(date_column).alias("max_date")).first()
-    return row["max_date"] if row else ""
+def _max_micros(column: Column) -> Column:
+    """Latest timestamp as epoch microseconds.
+
+    Collecting a timestamp converts it to the Python process time zone, which is
+    ambiguous around daylight saving changes; an integer is exact.
+    """
+    return f.unix_micros(f.max(column.cast(TimestampType())))
+
+
+def _format_micros(micros: int) -> str:
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return (epoch + timedelta(microseconds=micros)).isoformat()
+
+
+def open_end_timestamp(config: SCD2Config) -> Column:
+    """`open_end_date` as a Spark timestamp.
+
+    Spark converts naive datetime literals using the Python process time zone, so the
+    same value would change with the machine. Casting text uses the session time zone,
+    like snapshot dates.
+    """
+    value = config.open_end_date
+    if value is None or getattr(value, "tzinfo", None) is not None:
+        return f.lit(value).cast(TimestampType())
+    # str() also covers a plain date, which has no tzinfo.
+    return f.lit(str(value)).cast(TimestampType())
+
+
+def _is_active(config: SCD2Config) -> Column:
+    return f.col(config.scd_columns.valid_until).eqNullSafe(open_end_timestamp(config))
 
 
 def _temporary_column(columns: list[str], prefix: str) -> str:
@@ -282,11 +353,7 @@ def output_scd_columns(config: SCD2Config) -> list[str]:
 
 
 def active_target_rows(df_tgt: DataFrame, config: SCD2Config) -> DataFrame:
-    return df_tgt.filter(
-        f.col(config.scd_columns.valid_until).eqNullSafe(
-            f.lit(config.open_end_date).cast(TimestampType())
-        )
-    )
+    return df_tgt.filter(_is_active(config))
 
 
 # ---------------------------------------------------------------------------
@@ -302,10 +369,18 @@ def prepare_source_data(df_src: DataFrame, config: SCD2Config) -> DataFrame:
 
 
 def handle_incremental_load(
-    df_src: DataFrame, df_tgt: DataFrame, config: SCD2Config
+    df_src: DataFrame,
+    df_tgt: DataFrame,
+    config: SCD2Config,
+    latest_snapshot: int,
+    last_loaded_snapshot: int | None = None,
 ) -> DataFrame:
     logger.info("Processing incremental load")
-    tgt_max_date = validate_data_freshness(df_src, df_tgt, config)
+    tgt_max_micros, last_snapshot_micros = validate_data_freshness(
+        latest_snapshot, df_tgt, config, last_loaded_snapshot
+    )
+    tgt_max_date = f.timestamp_micros(f.lit(tgt_max_micros))
+    last_snapshot_date = f.timestamp_micros(f.lit(last_snapshot_micros))
 
     # Closed history rows never change; merging them would tie on tgt_max_date
     # in the date-ordered windows and corrupt the active version.
@@ -314,12 +389,15 @@ def handle_incremental_load(
         .withColumnRenamed(config.scd_columns.valid_from, COL_ORIG_VALID_FROM)
         .withColumnRenamed(config.scd_columns.valid_until, COL_ORIG_VALID_UNTIL)
         .drop(*config.scd_columns.column_list())
-        .withColumn(config.date_column, f.lit(tgt_max_date))
+        .withColumn(config.date_column, tgt_max_date)
     )
 
-    return df_src.filter(f.col(config.date_column) > f.lit(tgt_max_date)).union(
-        df_tgt_base.select(df_src.columns)
-    )
+    # The last snapshot date itself stays eligible: a corrected snapshot can be
+    # re-sent for a date that opened no version yet.
+    snapshot_date = f.col(config.date_column)
+    return df_src.filter(
+        (snapshot_date > tgt_max_date) & (snapshot_date >= last_snapshot_date)
+    ).union(df_tgt_base.select(df_src.columns))
 
 
 def apply_hash_columns(
@@ -434,15 +512,11 @@ def add_support_columns(df: DataFrame, config: SCD2Config) -> DataFrame:
         )
         .withColumn(
             config.scd_columns.valid_until,
-            f.coalesce(df[COL_NEXT_CHANGE], f.lit(config.open_end_date)),
+            f.coalesce(df[COL_NEXT_CHANGE], open_end_timestamp(config)),
         )
         .withColumn(
             config.scd_columns.active_flag,
-            f.when(
-                f.col(config.scd_columns.valid_until).isNull()
-                | (f.col(config.scd_columns.valid_until) == config.open_end_date),
-                True,
-            ).otherwise(False),
+            _is_active(config),
         )
         .withColumn(
             UPSERT_FLAG_COLUMN,
@@ -490,7 +564,7 @@ def finalize_output(df: DataFrame, config: SCD2Config) -> DataFrame:
     # Null-safe: with open_end_date=None both sides can be null, and a plain !=
     # would evaluate to null and drop the update closing an active version.
     valid_until_changed = ~f.coalesce(
-        df[COL_ORIG_VALID_UNTIL], f.lit(config.open_end_date)
+        df[COL_ORIG_VALID_UNTIL], open_end_timestamp(config)
     ).eqNullSafe(df[config.scd_columns.valid_until])
 
     return df.filter(valid_until_changed | df[COL_ORIG_VALID_FROM].isNull()).select(
@@ -511,10 +585,7 @@ def clear_previous_latest_flags(
         *config.business_keys
     )
     closed_latest = df_tgt.filter(
-        f.col(columns.latest_record_flag)
-        & ~f.col(columns.valid_until).eqNullSafe(
-            f.lit(config.open_end_date).cast(TimestampType())
-        )
+        f.col(columns.latest_record_flag) & ~_is_active(config)
     ).join(inserted_keys, on=config.business_keys, how="left_semi")
     if config.date_column not in closed_latest.columns:
         closed_latest = closed_latest.withColumn(

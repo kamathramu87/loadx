@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 
 import pytest
+from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 from pyspark.sql.types import (
     BooleanType,
@@ -14,15 +15,25 @@ from pyspark.sql.types import (
 )
 
 
-@pytest.fixture(scope="session")
-def spark():
-    spark = (
+@pytest.fixture(scope="session", autouse=True)
+def spark(tmp_path_factory):
+    # Delta settings are static, so this must be the first session created: autouse
+    # keeps tests that call SCD2Loader() directly from creating a plain one.
+    builder = (
         SparkSession.builder.master("local[1]")
         .config("spark.port.maxRetries", "1000")
         .config("spark.sql.shuffle.partitions", "1")
-        .getOrCreate()
+        .config("spark.databricks.delta.snapshotPartitions", "1")
+        .config(
+            "spark.sql.warehouse.dir", str(tmp_path_factory.mktemp("spark-warehouse"))
+        )
+        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+        .config(
+            "spark.sql.catalog.spark_catalog",
+            "org.apache.spark.sql.delta.catalog.DeltaCatalog",
+        )
     )
-    return spark
+    return configure_spark_with_delta_pip(builder).getOrCreate()
 
 
 @pytest.fixture(scope="session")
