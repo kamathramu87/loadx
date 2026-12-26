@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 # Install dependencies
-make install          # uv sync --all-extras
+make install          # uv sync
 
 # Run tests with coverage
 make test             # pytest with XML coverage output
@@ -23,13 +23,24 @@ make check
 # Build package
 make build
 
+# Validate distributions without uploading
+make build-check
+
 # Serve documentation locally
-make docs-serve
+make docs
+
+# Build documentation strictly (fails on warnings)
+make docs-test
 ```
 
 ## Architecture
 
 This is a **PySpark library** for Slowly Changing Dimension Type 2 (SCD2) transformations. It tracks historical changes to dimensional data using valid_from/valid_until date ranges, hash-based change detection, and active/delete flags.
+
+Two public entry points on `SCD2Loader`:
+
+- `slowly_changing_dimension()` is a transformation only. With `df_tgt` it returns merge operations (`upsert_flag` `I`/`U`), not the full target table.
+- `load()` runs the same pipeline and persists to a Delta table, then returns the full persisted table. It needs a Delta-enabled Spark session.
 
 ### Module Layout
 
@@ -41,6 +52,7 @@ loadx/
 │   ├── __init__.py          # exports SCD2Loader
 │   ├── loader.py            # Public API: SCD2Loader + pipeline orchestration
 │   ├── config.py            # SCD2Config, SCD2ColumnNames dataclasses
+│   ├── delta.py             # Delta MERGE persistence and identifier quoting, used by load()
 │   └── transforms.py        # All pure functions: validation, hashing, data transforms
 ├── scd1/                    # Future: SCD1 (merge/upsert) strategy
 │   └── __init__.py          # stub with docstring only
@@ -51,6 +63,8 @@ loadx/
     └── logging_config.py    # Centralized logging
 ```
 
+Outside the package, `databricks.yml`, `resources/`, `notebooks/` and `scripts/build_bundle_wheel.py` define a Databricks bundle job that tests the built wheel against real Delta tables.
+
 ### Data Flow
 
 ```
@@ -60,6 +74,7 @@ SCD2Loader.slowly_changing_dimension()
       → transforms.validate_config()          # Keys, source_type, output column name collisions
       → transforms.validate_inputs()          # Non-empty DataFrame, required columns
       → transforms.validate_source_columns()  # Reserved names, ignore/non_copy columns exist
+      → transforms.normalize_snapshot_dates() # Cast date column to TimestampType
       → transforms.validate_source_rows()     # Null keys/dates, conflicting rows per key + date
       → transforms.prepare_source_data()      # Add placeholder SCD2 columns
       → transforms.validate_target()          # Target columns, one active row per key (if target)
@@ -68,18 +83,29 @@ SCD2Loader.slowly_changing_dimension()
       → transforms.apply_hash_columns()       # SHA-256 hashes for change detection
       → transforms.filter_for_changes()       # Window-based lag comparison
       → transforms.add_support_columns()      # valid_from, valid_until, active_flag
-      → transforms.finalize_output()          # Select final columns, add upsert_flag
+      → transforms.finalize_output()          # Keep new/changed rows, select final columns
+      → transforms.clear_previous_latest_flags()  # Reappearing keys (if target and latest flag enabled)
+
+SCD2Loader.load()
+  → SCD2Loader._process()             # Same pipeline, reading the existing table as target
+  → create the Delta table            # If missing; upsert_flag is dropped
+  → delta.merge_changes()             # Otherwise MERGE on business keys + valid_from
 ```
 
 ### Key Design Decisions
 
-- **Change detection**: Two hash columns — `row_hash` (content only) and `row_hash_changed` (includes delete flag). A record is considered changed when `row_hash_changed` differs from the previous snapshot via a window `lag()`.
+- **Change detection**: Two hash columns — `row_hash` (content only) and `row_hash_changed` (includes delete flag). A record is considered changed when `row_hash_changed` differs from the previous snapshot via a window `lag()`. Hashes are SHA-256 over JSON of the sorted columns with explicit nulls, excluding business keys and `ignore_columns`; changing this format changes stored hash values.
 - **Deletion handling**: Deletions are detected by comparing source business keys between consecutive snapshots. Deleted records get a `delete_flag=True` and a closed `valid_until` date.
 - **Incremental loads**: When a `df_tgt` is passed, only its active records (`valid_until == open_end_date`) are merged with source data; closed history rows are excluded because they would tie on the target date in the date-ordered windows. Only changed records (by hash) flow through the pipeline.
 - **SCD2 column names are configurable** via `SCD2ColumnNames` dataclass — all output column names can be overridden.
 - **`ignore_columns`**: List of column names excluded from hash calculations (e.g., audit timestamps that shouldn't trigger SCD2 changes).
-- **`OPEN_END_DATE`** = `9999-12-31` marks currently active records.
+- **`OPEN_END_DATE`** = `9999-12-31` marks currently active records. `open_end_date=None` is also supported, so comparisons against it must be null-safe.
+- **`source_type`**: `full` detects deletions between snapshots; `incremental` skips that and omits `delete_flag` from the output.
+- **Delta loads**: No schema evolution. Writers to one dimension must be serialized because the transformation reads the target before the atomic merge.
+- **Python 3.9 is the minimum** and CI tests it alongside 3.11, so avoid newer syntax and stdlib features such as `enum.StrEnum`.
 
 ### Testing
 
 Tests use `chispa` for PySpark DataFrame assertions. Session-scoped `spark` fixture in `conftest.py` is reused across all tests (local[1], test-optimized). `data_day1/day2/day3` fixtures simulate multi-day employee snapshots for integration tests.
+
+Local tests cover `load()` and `delta.py` with mocks, so they do not run a real Delta merge. Real merges are covered only by the Databricks job: `databricks bundle deploy -t dev`, then `databricks bundle run -t dev scd2_integration`.
