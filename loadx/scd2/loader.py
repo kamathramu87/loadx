@@ -15,7 +15,12 @@ from loadx.scd2.config import (
     SCD2Config,
     SourceType,
 )
-from loadx.scd2.delta import merge_changes, quote_table
+from loadx.scd2.delta import (
+    merge_changes,
+    quote_table,
+    read_last_snapshot,
+    record_last_snapshot,
+)
 from loadx.utils.spark_factory import SparkSessionFactory
 
 if TYPE_CHECKING:
@@ -71,13 +76,18 @@ class SCD2Loader:
                 clearing its previous closed version's latest flag.
                 Each business key may have at most one current record. Source
                 rows dated on or before the latest target `valid_from` are
-                ignored, and an older source raises `OldDataExceptionError`. The
-                result holds only merge operations: apply it by matching on the
-                business keys plus `valid_from`, updating `U` rows and inserting
-                `I` rows.
+                ignored. A source older than the latest `valid_from` or closed
+                `valid_until` raises `OldDataExceptionError`. A load that changed
+                nothing leaves no date in the target, so a late snapshot after it
+                is only detected by `load()`. The result holds only merge
+                operations: apply it by matching on the business keys plus
+                `valid_from`, updating `U` rows and inserting `I` rows.
             ignore_columns: Columns to ignore when calculating row hashes
             non_copy_fields: Fields to exclude from source to target
-            open_end_date: Date to use for active records (default: 9999-12-31)
+            open_end_date: Date to use for active records (default: 9999-12-31).
+                Naive values use the Spark session time zone; time-zone-aware
+                values are exact instants. Must match the value the target was
+                written with.
             scd_columns: Override default SCD2 output column names. Accepts an
                 `SCD2ColumnNames` instance (recommended, full IDE type hints) or a plain
                 dict with any subset of keys: `valid_from`, `valid_until`,
@@ -117,7 +127,8 @@ class SCD2Loader:
             enable_latest_record_flag=enable_latest_record_flag,
             source_type=source_type,
         )
-        return self._process(df_src, df_tgt, config)
+        changes, _ = self._process(df_src, df_tgt, config)
+        return changes
 
     def load(
         self,
@@ -147,7 +158,10 @@ class SCD2Loader:
 
         Requires a Delta-enabled Spark session (such as Databricks). Serialize
         writers to each dimension: transformation reads precede the atomic merge.
-        Replays follow the transformer's date policy (older batches may raise).
+        The latest snapshot date is recorded in the table property
+        loadx.last_snapshot_micros, so a batch older than the last load raises
+        OldDataExceptionError even if that load changed nothing. Setting it needs
+        permission to alter the table (MODIFY in Unity Catalog).
         """
         table = quote_table(target_table)
         config = SCD2Config.create(
@@ -163,7 +177,10 @@ class SCD2Loader:
         target = (
             self.spark.table(table) if self.spark.catalog.tableExists(table) else None
         )
-        changes = self._process(df_src, target, config)
+        last_snapshot = (
+            read_last_snapshot(self.spark, target_table) if target is not None else None
+        )
+        changes, latest_snapshot = self._process(df_src, target, config, last_snapshot)
         if target is None:
             # Spark Connect runtimes may reject the "errorifexists" alias.
             changes.drop("upsert_flag").write.format("delta").mode("error").saveAsTable(
@@ -190,16 +207,24 @@ class SCD2Loader:
                 config.scd_columns.valid_from,
                 target.columns,
             )
+        # Recorded after the data: if this fails, repeating the load is harmless.
+        if latest_snapshot != last_snapshot:
+            record_last_snapshot(self.spark, target_table, latest_snapshot)
         return self.spark.table(table)
 
     def _process(
-        self, df_src: DataFrame, df_tgt: DataFrame | None, config: SCD2Config
-    ) -> DataFrame:
+        self,
+        df_src: DataFrame,
+        df_tgt: DataFrame | None,
+        config: SCD2Config,
+        last_loaded_snapshot: int | None = None,
+    ) -> tuple[DataFrame, int]:
+        """Return the merge operations and the latest source snapshot in epoch micros."""
         t.validate_config(config)
         t.validate_inputs(df_src, config.business_keys, config.date_column)
         t.validate_source_columns(df_src, config)
         df_src = t.normalize_snapshot_dates(df_src, config.date_column)
-        t.validate_source_rows(df_src, config)
+        latest_snapshot = t.validate_source_rows(df_src, config)
 
         source_columns = self._source_columns(df_src, config)
 
@@ -208,7 +233,9 @@ class SCD2Loader:
         has_target = df_tgt is not None and not df_tgt.isEmpty()
         if has_target and df_tgt is not None:
             t.validate_target(df_tgt, config, source_columns)
-            df = t.handle_incremental_load(df, df_tgt, config)
+            df = t.handle_incremental_load(
+                df, df_tgt, config, latest_snapshot, last_loaded_snapshot
+            )
 
         window = Window.partitionBy(config.business_keys).orderBy(config.date_column)
 
@@ -224,7 +251,7 @@ class SCD2Loader:
         changes = t.finalize_output(df, config)
         if has_target and df_tgt is not None and config.enable_latest_record_flag:
             changes = t.clear_previous_latest_flags(changes, df_tgt, config)
-        return changes
+        return changes, latest_snapshot
 
     @staticmethod
     def _source_columns(df_src: DataFrame, config: SCD2Config) -> list[str]:

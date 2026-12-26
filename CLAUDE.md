@@ -90,6 +90,7 @@ SCD2Loader.load()
   → SCD2Loader._process()             # Same pipeline, reading the existing table as target
   → create the Delta table            # If missing; upsert_flag is dropped
   → delta.merge_changes()             # Otherwise MERGE on business keys + valid_from
+  → delta.record_last_snapshot()      # Table property used to reject late snapshots
 ```
 
 ### Key Design Decisions
@@ -99,13 +100,13 @@ SCD2Loader.load()
 - **Incremental loads**: When a `df_tgt` is passed, only its active records (`valid_until == open_end_date`) are merged with source data; closed history rows are excluded because they would tie on the target date in the date-ordered windows. Only changed records (by hash) flow through the pipeline.
 - **SCD2 column names are configurable** via `SCD2ColumnNames` dataclass — all output column names can be overridden.
 - **`ignore_columns`**: List of column names excluded from hash calculations (e.g., audit timestamps that shouldn't trigger SCD2 changes).
-- **`OPEN_END_DATE`** = `9999-12-31` marks currently active records. `open_end_date=None` is also supported, so comparisons against it must be null-safe.
+- **`OPEN_END_DATE`** = `9999-12-31` marks currently active records. `open_end_date=None` is also supported, so comparisons against it must be null-safe. Use `transforms.open_end_timestamp()` rather than `f.lit(open_end_date)`, which depends on the Python process time zone.
 - **`source_type`**: `full` detects deletions between snapshots; `incremental` skips that and omits `delete_flag` from the output.
-- **Delta loads**: No schema evolution. Writers to one dimension must be serialized because the transformation reads the target before the atomic merge.
+- **Delta loads**: No schema evolution. The latest snapshot date is stored in the table property `loadx.last_snapshot_micros`, because a load without changes leaves no other trace of its date. Writers to one dimension must be serialized because the transformation reads the target before the atomic merge.
 - **Python 3.9 is the minimum** and CI tests it alongside 3.11, so avoid newer syntax and stdlib features such as `enum.StrEnum`.
 
 ### Testing
 
 Tests use `chispa` for PySpark DataFrame assertions. Session-scoped `spark` fixture in `conftest.py` is reused across all tests (local[1], test-optimized). `data_day1/day2/day3` fixtures simulate multi-day employee snapshots for integration tests.
 
-Local tests cover `load()` and `delta.py` with mocks, so they do not run a real Delta merge. Real merges are covered only by the Databricks job: `databricks bundle deploy -t dev`, then `databricks bundle run -t dev scd2_integration`.
+`tests/test_delta_integration.py` runs `load()` against real local Delta tables; the first run downloads the Delta jars from Maven Central. `tests/test_delta_load.py` covers `delta.py` with mocks. Databricks-specific behaviour is covered by the bundle job: `databricks bundle deploy -t dev`, then `databricks bundle run -t dev scd2_integration`.

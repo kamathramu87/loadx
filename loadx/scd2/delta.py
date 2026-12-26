@@ -10,6 +10,10 @@ if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
 
 
+# Table property holding the latest loaded snapshot date, in epoch microseconds.
+LAST_SNAPSHOT_PROPERTY = "loadx.last_snapshot_micros"
+
+
 def quote_identifier(name: str) -> str:
     """Quote a literal Spark identifier, including embedded backticks."""
     return "`" + name.replace("`", "``") + "`"
@@ -21,6 +25,21 @@ def quote_table(name: str) -> str:
     if not 1 <= len(parts) <= 3 or any(not p.strip() or "`" in p for p in parts):
         raise ConfigurationError("target_table must be an unquoted table identifier")
     return ".".join(quote_identifier(p) for p in parts)
+
+
+def read_last_snapshot(spark: SparkSession, target_table: str) -> int | None:
+    """Latest snapshot date recorded by load(), or None for tables without one."""
+    rows = spark.sql(f"SHOW TBLPROPERTIES {quote_table(target_table)}").collect()
+    values = [r["value"] for r in rows if r["key"] == LAST_SNAPSHOT_PROPERTY]
+    return int(values[0]) if values else None
+
+
+def record_last_snapshot(spark: SparkSession, target_table: str, micros: int) -> None:
+    """Remember the snapshot date even when the load changed no rows."""
+    spark.sql(
+        f"ALTER TABLE {quote_table(target_table)} "
+        f"SET TBLPROPERTIES ('{LAST_SNAPSHOT_PROPERTY}' = '{micros}')"
+    ).collect()
 
 
 def merge_changes(

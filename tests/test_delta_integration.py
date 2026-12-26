@@ -1,0 +1,167 @@
+"""load() against real local Delta tables."""
+from __future__ import annotations
+
+import time
+from datetime import datetime, timezone
+from uuid import uuid4
+
+import pyspark.sql.functions as f
+import pytest
+
+from loadx import SCD2Loader, SourceType
+from loadx.exceptions import DataValidationError, OldDataExceptionError
+from loadx.scd2.delta import LAST_SNAPSHOT_PROPERTY
+
+SOURCE_TYPES = [SourceType.FULL, SourceType.INCREMENTAL]
+
+
+@pytest.fixture
+def table(spark):
+    name = f"dim_{uuid4().hex}"
+    yield name
+    spark.sql(f"DROP TABLE IF EXISTS {name}")
+
+
+@pytest.fixture
+def process_time_zone(monkeypatch):
+    """Change the time zone Python uses to interpret naive datetimes."""
+
+    def change(name):
+        monkeypatch.setenv("TZ", name)
+        time.tzset()
+
+    yield change
+    monkeypatch.undo()
+    time.tzset()
+
+
+def snapshot(spark, day, rows):
+    return spark.createDataFrame(
+        [(key, city, f"2024-01-{day:02d}") for key, city in rows],
+        "id int, city string, snapshot_date string",
+    )
+
+
+def history(df):
+    """Rows as (id, city, valid_from, valid_until), independent of Python's time zone."""
+    return sorted(
+        tuple(row)
+        for row in df.select(
+            "id",
+            "city",
+            f.date_format("valid_from", "yyyy-MM-dd HH:mm"),
+            f.date_format("valid_until", "yyyy-MM-dd HH:mm"),
+        ).collect()
+    )
+
+
+OPEN = "9999-12-31 00:00"
+JAN = "2024-01-{:02d} 00:00".format
+
+
+def test_load_merges_changes_deletions_and_reappearances(spark, table):
+    loader = SCD2Loader(spark)
+    loader.load(snapshot(spark, 1, [(1, "A"), (2, "B")]), table, "id")
+    loader.load(snapshot(spark, 2, [(1, "C")]), table, "id")
+    result = loader.load(snapshot(spark, 3, [(1, "C"), (2, "B")]), table, "id")
+    assert history(result) == [
+        (1, "A", JAN(1), JAN(2)),
+        (1, "C", JAN(2), OPEN),
+        (2, "B", JAN(1), JAN(2)),
+        (2, "B", JAN(3), OPEN),
+    ]
+
+
+@pytest.mark.parametrize("source_type", SOURCE_TYPES)
+def test_late_snapshot_after_unchanged_load_is_rejected(spark, table, source_type):
+    loader = SCD2Loader(spark)
+    loader.load(snapshot(spark, 1, [(1, "A")]), table, "id", source_type=source_type)
+    loader.load(snapshot(spark, 5, [(1, "A")]), table, "id", source_type=source_type)
+    with pytest.raises(OldDataExceptionError, match="2024-01-0"):
+        loader.load(
+            snapshot(spark, 3, [(1, "late")]), table, "id", source_type=source_type
+        )
+    assert history(spark.table(table)) == [(1, "A", JAN(1), OPEN)]
+
+
+def test_late_snapshot_after_deletion_is_rejected_without_recorded_date(spark, table):
+    """Tables written before the snapshot date was recorded fall back to valid_until."""
+    loader = SCD2Loader(spark)
+    loader.load(snapshot(spark, 1, [(1, "A"), (2, "B")]), table, "id")
+    loader.load(snapshot(spark, 5, [(1, "A")]), table, "id")
+    spark.sql(f"ALTER TABLE {table} UNSET TBLPROPERTIES ('{LAST_SNAPSHOT_PROPERTY}')")
+    with pytest.raises(OldDataExceptionError):
+        loader.load(snapshot(spark, 3, [(1, "A"), (2, "B")]), table, "id")
+
+
+def test_corrected_snapshot_for_the_same_date_is_applied(spark, table):
+    """Re-sending the latest date still works when that date changed nothing before."""
+    loader = SCD2Loader(spark)
+    loader.load(snapshot(spark, 1, [(1, "A"), (2, "B")]), table, "id")
+    loader.load(snapshot(spark, 5, [(1, "A"), (2, "B")]), table, "id")
+    corrected = snapshot(spark, 5, [(1, "C"), (2, "B")])
+    expected = [
+        (1, "A", JAN(1), JAN(5)),
+        (1, "C", JAN(5), OPEN),
+        (2, "B", JAN(1), OPEN),
+    ]
+    assert history(loader.load(corrected, table, "id")) == expected
+    assert history(loader.load(corrected, table, "id")) == expected
+
+
+def test_backlog_skips_snapshots_older_than_the_last_load(spark, table):
+    loader = SCD2Loader(spark)
+    loader.load(snapshot(spark, 1, [(1, "A")]), table, "id")
+    loader.load(snapshot(spark, 5, [(1, "A")]), table, "id")
+    backlog = snapshot(spark, 3, [(1, "late")]).union(snapshot(spark, 6, [(1, "B")]))
+    assert history(loader.load(backlog, table, "id")) == [
+        (1, "A", JAN(1), JAN(6)),
+        (1, "B", JAN(6), OPEN),
+    ]
+
+
+def test_emptied_table_can_be_rebuilt_from_an_older_snapshot(spark, table):
+    loader = SCD2Loader(spark)
+    loader.load(snapshot(spark, 5, [(1, "A")]), table, "id")
+    spark.sql(f"DELETE FROM {table}")
+    loader.load(snapshot(spark, 1, [(1, "A")]), table, "id")
+    result = loader.load(snapshot(spark, 2, [(1, "B")]), table, "id")
+    assert history(result) == [(1, "A", JAN(1), JAN(2)), (1, "B", JAN(2), OPEN)]
+
+
+@pytest.mark.parametrize("open_end", [datetime(9999, 12, 31), None])
+def test_python_time_zone_change_keeps_history(
+    spark, table, process_time_zone, open_end
+):
+    loader = SCD2Loader(spark)
+    process_time_zone("UTC")
+    loader.load(snapshot(spark, 1, [(1, "A")]), table, "id", open_end_date=open_end)
+    process_time_zone("Asia/Kolkata")
+    result = loader.load(
+        snapshot(spark, 2, [(1, "A")]), table, "id", open_end_date=open_end
+    )
+    assert history(result) == [(1, "A", JAN(1), OPEN if open_end else None)]
+
+
+def test_different_open_end_date_is_rejected(spark, table):
+    loader = SCD2Loader(spark)
+    loader.load(snapshot(spark, 1, [(1, "A")]), table, "id")
+    with pytest.raises(DataValidationError, match="open_end_date"):
+        loader.load(
+            snapshot(spark, 2, [(1, "A")]),
+            table,
+            "id",
+            open_end_date=datetime(2999, 12, 31),
+        )
+
+
+def test_time_zone_aware_open_end_date_is_an_exact_instant(spark, table):
+    loader = SCD2Loader(spark)
+    open_end = datetime(2999, 12, 31, tzinfo=timezone.utc)
+    loader.load(snapshot(spark, 1, [(1, "A")]), table, "id", open_end_date=open_end)
+    result = loader.load(
+        snapshot(spark, 2, [(1, "B")]), table, "id", open_end_date=open_end
+    )
+    stored = result.filter("active_flag").select(f.unix_micros("valid_until")).first()
+    assert stored[0] == int(open_end.timestamp()) * 1_000_000
+    assert result.count() == 2

@@ -169,7 +169,8 @@ class TestSCD2Load:
                 date_column=date_attribute,
                 business_keys=primary_key,
             )
-        assert str(msg.value) == "Data is older than last target load date"
+        assert "is older than target data" in str(msg.value)
+        assert msg.value.src_date < msg.value.tgt_date
 
     def test_latest_record_flag(self, spark_session):
         data = [

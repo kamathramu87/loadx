@@ -94,8 +94,10 @@ permissions. Pass an unquoted table, schema.table, or catalog.schema.table name.
 Existing targets must have compatible business and SCD2 columns; their
 `snapshot_date` column is optional. Schema evolution is not performed. Serialize
 writers for each dimension because transformation reads precede the atomic merge.
-Replayed batches follow the existing date policy; stale batches can raise
-`OldDataExceptionError`. Empty sources retain the transformer's validation error.
+`load()` records the latest snapshot date in the table property
+`loadx.last_snapshot_micros`, so any batch older than the last load raises
+`OldDataExceptionError`, even if that load changed nothing. This needs permission to
+alter the table. Re-sending the latest snapshot is safe. Empty sources retain the transformer's validation error.
 The merge follows [Databricks MERGE semantics](https://docs.databricks.com/aws/en/delta/merge).
 
 ### Databricks bundle integration job
