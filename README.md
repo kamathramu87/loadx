@@ -10,6 +10,14 @@ Tracks historical changes to dimensional data using valid/until date ranges, has
 pip install loadx
 ```
 
+The latest PyPI release, 0.1.1, does not include `load()` or the other changes listed
+under "Unreleased" in the [changelog](HISTORY.md). Until the next release, install from `main`
+to use them:
+
+```bash
+pip install "git+https://github.com/kamathramu87/loadx.git@main"
+```
+
 ## Quick start
 
 The example below is self-contained. It runs an initial load, then an incremental load against the result.
@@ -99,6 +107,20 @@ writers for each dimension because transformation reads precede the atomic merge
 `OldDataExceptionError`, even if that load changed nothing. This needs permission to
 alter the table. Re-sending the latest snapshot is safe. Empty sources retain the transformer's validation error.
 The merge follows [Databricks MERGE semantics](https://docs.databricks.com/aws/en/delta/merge).
+
+### Load past snapshots in one call
+
+To build a dimension from existing history, pass all past snapshots in one DataFrame.
+`load()` works through them in date order and gives the same versions as loading
+them one at a time:
+
+```python
+past = day1.unionByName(day2)
+history = loader.load(past, "catalog.schema.dim_employee_history", "employee_id")
+```
+
+Load the oldest history first, because snapshots older than the last load are not
+added later. See [history load](docs/index.md#history-load) for the rules.
 
 ### Databricks bundle integration job
 

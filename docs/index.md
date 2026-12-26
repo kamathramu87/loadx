@@ -8,6 +8,14 @@ A PySpark library for implementing **Slowly Changing Dimension Type 2 (SCD2)** t
 pip install loadx
 ```
 
+The latest PyPI release, 0.1.1, does not include `load()` or the other changes listed
+under "Unreleased" in the [changelog](https://github.com/kamathramu87/loadx/blob/main/HISTORY.md). Until the next release, install from `main`
+to use them:
+
+```bash
+pip install "git+https://github.com/kamathramu87/loadx.git@main"
+```
+
 ## Quick Start
 
 The example below is self-contained. It runs an initial load, then an incremental load against the result.
@@ -117,6 +125,46 @@ displays a scenario results table. Override the existing scratch schema with
 `--var test_schema=catalog.schema` when deploying. The configured schema's backing
 storage must permit table creation and writes. Each scenario cleans up its own
 uniquely named table.
+
+### History load
+
+To build a dimension from existing history, pass all past snapshots in one DataFrame.
+There is no separate mode: the loader compares each snapshot with the previous one, in
+`date_column` order, and creates a version for every change.
+
+```python
+past_snapshots = day1.unionByName(day2)  # or spark.read of your snapshot archive
+
+history = loader.load(
+    past_snapshots, "catalog.schema.dim_employee_history", "employee_id"
+)
+```
+
+With the Quick Start data, the table holds the full history after one call:
+
+| employee_id | department | valid_from | valid_until | active_flag |
+|---|---|---|---|---|
+| 1 | Engineering | 2024-01-01 | 2024-01-02 | `False` |
+| 1 | Marketing | 2024-01-02 | 9999-12-31 | `True` |
+| 2 | Sales | 2024-01-01 | 9999-12-31 | `True` |
+| 3 | Finance | 2024-01-02 | 9999-12-31 | `True` |
+
+These are the same versions as loading the snapshots one at a time, except that
+`insert_date` is the time of the single load. Afterwards, keep loading new snapshots
+into the same table as usual. `slowly_changing_dimension()` accepts several snapshots
+in the same way.
+
+- **Keep the snapshot date on every row.** Each key can have one row per date. Exact
+  duplicates are collapsed, and conflicting rows are rejected.
+- **Use complete snapshots with `SourceType.FULL`.** A key missing from a snapshot is
+  closed as deleted on that snapshot's date. For an archive of changed rows only, use
+  `SourceType.INCREMENTAL`.
+- **Load the oldest history first.** You can split a long history into several calls
+  if each call holds later dates than the one before.
+- **Older history cannot be added to a loaded table.** A batch that is entirely older
+  than the last load raises `OldDataExceptionError`. If a batch also contains newer
+  snapshots, its older ones are **skipped without an error**. To add earlier history,
+  load everything into a new table.
 
 #### Target contract
 

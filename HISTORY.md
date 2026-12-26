@@ -5,6 +5,7 @@ Unreleased
 ----------
 
 - Add `SCD2Loader.load()` to transform a snapshot and merge it into a Delta table.
+- Document loading many past snapshots in one call.
 - Reject late snapshots that previously created overlapping versions. Closed
   `valid_until` dates now count towards freshness, and `load()` records the latest
   snapshot date in the table property `loadx.last_snapshot_micros`, which needs
