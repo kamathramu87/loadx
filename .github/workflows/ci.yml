@@ -10,7 +10,8 @@ on:
 
 jobs:
   test-matrix:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest is now 26.04, where setup-python has no Python 3.9 build.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
