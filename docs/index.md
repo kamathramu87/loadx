@@ -368,7 +368,7 @@ not performed.
 
 | Parameter | Type | Description |
 |---|---|---|
-| `spark_session` | `SparkSession \| None` | Existing SparkSession. Creates one if not provided. |
+| `spark_session` | `SparkSession` or `None` | Existing SparkSession. Creates one if not provided. |
 
 ### `SCD2Loader.load(...)`
 
@@ -379,12 +379,12 @@ Takes the options of `slowly_changing_dimension()`, with a table name instead of
 |---|---|---|---|
 | `df_src` | `DataFrame` | — | Source rows, from one or more snapshots |
 | `target_table` | `str` | — | Unquoted `table`, `schema.table` or `catalog.schema.table`. Created if missing; its schema must exist |
-| `business_keys` | `list[str] \| str` | — | Columns that uniquely identify a dimension row |
+| `business_keys` | `list[str]` or `str` | — | Columns that uniquely identify a dimension row |
 | `date_column` | `str` | `snapshot_date` | Snapshot column of Spark type `date`, `timestamp`, `timestamp_ntz`, or parseable `string`; normalized to `timestamp` |
-| `ignore_columns` | `list[str] \| None` | `None` | Columns whose changes do not create a new version |
-| `non_copy_fields` | `list[str] \| None` | `None` | Source columns that are not written to the table |
-| `open_end_date` | `datetime \| None` | `9999-12-31` | `valid_until` value for active records. Use the same value for every load |
-| `scd_columns` | `SCD2ColumnNames \| dict[str, str] \| None` | `None` | Override default SCD2 output column names. Use the same names for every load |
+| `ignore_columns` | `list[str]` or `None` | `None` | Columns whose changes do not create a new version |
+| `non_copy_fields` | `list[str]` or `None` | `None` | Source columns that are not written to the table |
+| `open_end_date` | `datetime` or `None` | `9999-12-31` | `valid_until` value for active records. Use the same value for every load |
+| `scd_columns` | `SCD2ColumnNames` or `dict[str, str]` or `None` | `None` | Override default SCD2 output column names. Use the same names for every load |
 | `enable_latest_record_flag` | `bool` | `False` | Adds a `latest_record_flag` column marking the most recent record per business key. Set it from the first load |
 | `source_type` | `SourceType` | `SourceType.FULL` | `FULL` for complete snapshots, where a missing key means it was deleted. `INCREMENTAL` for feeds with only new or changed records. Use the same value for every load |
 
@@ -394,7 +394,7 @@ Takes the options of `slowly_changing_dimension()`, with a table name instead of
 |---|---|---|---|
 | `df_src` | `DataFrame` | — | Source rows, one per business key |
 | `target_table` | `str` | — | Unquoted `table`, `schema.table` or `catalog.schema.table` |
-| `business_keys` | `list[str] \| str` | — | Columns that uniquely identify a row |
+| `business_keys` | `list[str]` or `str` | — | Columns that uniquely identify a row |
 
 ### `OverwriteLoader.load(...)`
 
@@ -402,20 +402,20 @@ Takes the options of `slowly_changing_dimension()`, with a table name instead of
 |---|---|---|---|
 | `df_src` | `DataFrame` | — | Rows to write |
 | `target_table` | `str` | — | Unquoted `table`, `schema.table` or `catalog.schema.table` |
-| `replace_where` | `str \| None` | `None` | SQL condition choosing the rows to replace. Replaces the whole table when omitted |
+| `replace_where` | `str` or `None` | `None` | SQL condition choosing the rows to replace. Replaces the whole table when omitted |
 
 ### `slowly_changing_dimension(...)`
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `df_src` | `DataFrame` | — | Source snapshot DataFrame |
-| `business_keys` | `list[str] \| str` | — | Columns that uniquely identify a dimension row |
+| `business_keys` | `list[str]` or `str` | — | Columns that uniquely identify a dimension row |
 | `date_column` | `str` | `snapshot_date` | Snapshot column of Spark type `date`, `timestamp`, `timestamp_ntz`, or parseable `string`; normalized to `timestamp` |
-| `df_tgt` | `DataFrame \| None` | `None` | Existing SCD2 table for incremental loads. See [Target contract](#target-contract) |
-| `ignore_columns` | `list[str] \| None` | `None` | Columns excluded from hash-based change detection |
-| `non_copy_fields` | `list[str] \| None` | `None` | Source columns excluded from the output |
-| `open_end_date` | `datetime \| None` | `9999-12-31` | `valid_until` value for currently active records. Naive values use `spark.sql.session.timeZone`; time-zone-aware values are exact instants |
-| `scd_columns` | `SCD2ColumnNames \| dict[str, str] \| None` | `None` | Override default SCD2 output column names |
+| `df_tgt` | `DataFrame` or `None` | `None` | Existing SCD2 table for incremental loads. See [Target contract](#target-contract) |
+| `ignore_columns` | `list[str]` or `None` | `None` | Columns excluded from hash-based change detection |
+| `non_copy_fields` | `list[str]` or `None` | `None` | Source columns excluded from the output |
+| `open_end_date` | `datetime` or `None` | `9999-12-31` | `valid_until` value for currently active records. Naive values use `spark.sql.session.timeZone`; time-zone-aware values are exact instants |
+| `scd_columns` | `SCD2ColumnNames` or `dict[str, str]` or `None` | `None` | Override default SCD2 output column names |
 | `enable_latest_record_flag` | `bool` | `False` | When `True`, adds a `latest_record_flag` column marking the most recent record per business key |
 | `source_type` | `SourceType` | `SourceType.FULL` | `FULL` for complete snapshots (deletion detection enabled, `delete_flag` included). `INCREMENTAL` for feeds that only contain new/changed records (deletion detection skipped, `delete_flag` omitted) |
 
