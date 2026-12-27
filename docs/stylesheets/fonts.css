@@ -1,0 +1,44 @@
+/* Halfopen is drawn by scripts/build_docs_font.py. Rebuild it with `make docs-font`. */
+@font-face {
+  font-family: "Halfopen";
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/halfopen-regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Halfopen";
+  font-weight: 700;
+  font-display: swap;
+  src: url("../assets/fonts/halfopen-bold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Halfopen Display";
+  font-weight: 700;
+  font-display: swap;
+  src: url("../assets/fonts/halfopen-display.woff2") format("woff2");
+}
+
+/* Code keeps Roboto Mono, the theme default. */
+:root {
+  --md-text-font: "Halfopen", "Roboto";
+}
+
+.md-typeset h1,
+.md-typeset h2,
+.md-header__title {
+  font-family: "Halfopen Display", var(--md-text-font-family);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.md-typeset h1 {
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset h3,
+.md-typeset h4 {
+  font-weight: 700;
+  letter-spacing: 0;
+}
