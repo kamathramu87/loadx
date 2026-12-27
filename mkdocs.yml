@@ -2,6 +2,9 @@ site_name: loadx
 theme:
   name: material
 
+extra_css:
+  - stylesheets/fonts.css
+
 plugins:
   - search
   - mkdocstrings:

@@ -49,6 +49,10 @@ docs-test: ## Test if documentation can be built without warnings or errors.
 docs: ## Build and serve the documentation.
 	@uv run mkdocs serve
 
+.PHONY: docs-font
+docs-font: ## Rebuild the documentation font from its drawing script.
+	@uv run --script scripts/build_docs_font.py
+
 .PHONY: help
 help: ## Show help for the commands.
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
