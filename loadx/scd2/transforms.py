@@ -99,19 +99,27 @@ def validate_inputs(
 ) -> None:
     if df_src.isEmpty():
         raise EmptyDataExceptionError
-    missing = [
-        col for col in [*business_keys, date_column] if col not in df_src.columns
-    ]
+    validate_required_columns(df_src.columns, business_keys, date_column)
+
+
+def validate_required_columns(
+    columns: list[str], business_keys: list[str], date_column: str
+) -> None:
+    missing = [col for col in [*business_keys, date_column] if col not in columns]
     if missing:
         raise DataValidationError(f"Missing required columns: {missing}")
 
 
 def validate_source_columns(df_src: DataFrame, config: SCD2Config) -> None:
+    validate_column_names(df_src.columns, config)
+
+
+def validate_column_names(columns: list[str], config: SCD2Config) -> None:
     for param, cols in (
         ("ignore_columns", config.ignore_columns),
         ("non_copy_fields", config.non_copy_fields),
     ):
-        unknown = [c for c in cols or [] if c not in df_src.columns]
+        unknown = [c for c in cols or [] if c not in columns]
         if unknown:
             raise DataValidationError(
                 f"{param} not found in source DataFrame: {unknown}"
@@ -123,7 +131,7 @@ def validate_source_columns(df_src: DataFrame, config: SCD2Config) -> None:
         | set(config.scd_columns.column_list())
         | {UPSERT_FLAG_COLUMN}
     )
-    kept = set(df_src.columns) - set(config.non_copy_fields or [])
+    kept = set(columns) - set(config.non_copy_fields or [])
     collisions = sorted(kept & reserved)
     if collisions:
         raise DataValidationError(

@@ -23,7 +23,7 @@ def quote_table(name: str) -> str:
     """Accept an unquoted table, schema.table, or catalog.schema.table name."""
     parts = name.split(".")
     if not 1 <= len(parts) <= 3 or any(not p.strip() or "`" in p for p in parts):
-        raise ConfigurationError("target_table must be an unquoted table identifier")
+        raise ConfigurationError(f"{name!r} must be an unquoted table identifier")
     return ".".join(quote_identifier(p) for p in parts)
 
 
