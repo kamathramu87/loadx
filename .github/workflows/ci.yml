@@ -10,13 +10,12 @@ on:
 
 jobs:
   test-matrix:
-    # Pinned: ubuntu-latest is now 26.04, where setup-python has no Python 3.9 build.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # Minimum supported (requires-python) and the primary development version.
-        python-version: ["3.9", "3.11"]
+        # Minimum supported (requires-python) and a newer version.
+        python-version: ["3.11", "3.13"]
     name: test (python ${{ matrix.python-version }})
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true

@@ -105,7 +105,7 @@ SCD2Loader.load()
 - **`source_type`**: `full` detects deletions between snapshots; `incremental` skips that and omits `delete_flag` from the output.
 - **Delta loads**: No schema evolution. The latest snapshot date is stored in the table property `loadx.last_snapshot_micros`, because a load without changes leaves no other trace of its date. Writers to one dimension must be serialized because the transformation reads the target before the atomic merge.
 - **Generated SQL**: `sql.py` restates the pipeline in SQL, so a change to `transforms.py` semantics needs the same change there. `tests/test_scd2_sql.py` compares its tables with `load()`.
-- **Python 3.9 is the minimum** and CI tests it alongside 3.11, so avoid newer syntax and stdlib features such as `enum.StrEnum`.
+- **Python 3.11 is the minimum** and CI tests it alongside 3.13, so avoid syntax and stdlib features added after 3.11.
 
 ### Testing
 

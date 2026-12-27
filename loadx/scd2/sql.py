@@ -6,7 +6,7 @@ The script gives the same table as `SCD2Loader.load()`. Reserved column names fr
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import timezone
+from datetime import UTC
 from typing import TYPE_CHECKING
 
 from loadx.exceptions import ConfigurationError
@@ -131,7 +131,7 @@ def _open_end(value: datetime | None) -> str:
     if value is None:
         return "CAST(NULL AS TIMESTAMP_LTZ)"
     if getattr(value, "tzinfo", None) is not None:
-        value = value.astimezone(timezone.utc)
+        value = value.astimezone(UTC)
     return f"CAST({_string(str(value))} AS TIMESTAMP_LTZ)"
 
 

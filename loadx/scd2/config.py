@@ -2,20 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 
-class SourceType(str, Enum):
-    # str mixin instead of enum.StrEnum, which requires Python 3.11.
+class SourceType(StrEnum):
     FULL = "full"
     INCREMENTAL = "incremental"
-
-    def __str__(self) -> str:
-        return self.value
-
-    def __format__(self, format_spec: str) -> str:
-        return format(self.value, format_spec)
 
 
 # Constants

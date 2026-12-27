@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pyspark.sql.functions as f
@@ -151,7 +151,7 @@ def normalize_snapshot_dates(df_src: DataFrame, date_column: str) -> DataFrame:
     """
     date_type = df_src.schema[date_column].dataType
     if not isinstance(
-        date_type, (DateType, TimestampType, TimestampNTZType, StringType)
+        date_type, DateType | TimestampType | TimestampNTZType | StringType
     ):
         raise DataValidationError(
             f"Snapshot date column {date_column!r} must be date, timestamp, "
@@ -317,7 +317,7 @@ def _max_micros(column: Column) -> Column:
 
 
 def _format_micros(micros: int) -> str:
-    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    epoch = datetime(1970, 1, 1, tzinfo=UTC)
     return (epoch + timedelta(microseconds=micros)).isoformat()
 
 
