@@ -1,4 +1,4 @@
-"""Prototype: generate the SCD2 load as Spark SQL instead of running it.
+"""Generate the SCD2 load as Spark SQL instead of running it.
 
 The script gives the same table as `SCD2Loader.load()`. Reserved column names from
 `config.py` are reused inside the query, so the same source columns are rejected.

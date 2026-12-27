@@ -1,3 +1,3 @@
-# SQL generation (prototype)
+# SQL generation
 
 ::: loadx.scd2.sql

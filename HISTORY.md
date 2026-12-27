@@ -8,7 +8,7 @@ Unreleased
 - Add `OverwriteLoader`, which replaces a whole Delta table or only the rows matching a
   `replace_where` condition.
 - Add `SCD2Loader.load()` to transform a snapshot and merge it into a Delta table.
-- Prototype: `generate_scd2_sql()` writes the SCD2 load as a Spark SQL script that can
+- Add `generate_scd2_sql()`, which writes the SCD2 load as a Spark SQL script that can
   run without Python, for example in a SQL warehouse, and a read-only query that
   previews its changes.
 - Document loading many past snapshots in one call.
