@@ -24,8 +24,8 @@ from loadx.scd2.config import (
     SCD2Config,
     SourceType,
 )
-from loadx.scd2.delta import quote_identifier as q
-from loadx.scd2.delta import quote_table
+from loadx.utils.delta import quote_identifier as q
+from loadx.utils.delta import quote_table
 
 if TYPE_CHECKING:
     from datetime import datetime

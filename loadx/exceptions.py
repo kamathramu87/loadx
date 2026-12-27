@@ -27,8 +27,8 @@ class OldDataExceptionError(SCD2Error):
 class EmptyDataExceptionError(SCD2Error):
     """Exception raised when source DataFrame is empty."""
 
-    def __init__(self) -> None:
-        super().__init__("Empty dataframe, exiting scd2 load")
+    def __init__(self, strategy: str = "scd2") -> None:
+        super().__init__(f"Empty dataframe, exiting {strategy} load")
 
 
 class BusinessKeysEmptyError(ValueError, SCD2Error):

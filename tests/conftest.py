@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from uuid import uuid4
 
 import pytest
 from delta import configure_spark_with_delta_pip
@@ -34,6 +35,14 @@ def spark(tmp_path_factory):
         )
     )
     return configure_spark_with_delta_pip(builder).getOrCreate()
+
+
+@pytest.fixture
+def table(spark):
+    """Name of a table that does not exist yet and is dropped after the test."""
+    name = f"loadx_{uuid4().hex}"
+    yield name
+    spark.sql(f"DROP TABLE IF EXISTS {name}")
 
 
 @pytest.fixture(scope="session")

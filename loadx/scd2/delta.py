@@ -4,7 +4,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from loadx.exceptions import ConfigurationError, DataValidationError
+from loadx.exceptions import DataValidationError
+from loadx.utils.delta import quote_identifier, quote_table
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
@@ -12,19 +13,6 @@ if TYPE_CHECKING:
 
 # Table property holding the latest loaded snapshot date, in epoch microseconds.
 LAST_SNAPSHOT_PROPERTY = "loadx.last_snapshot_micros"
-
-
-def quote_identifier(name: str) -> str:
-    """Quote a literal Spark identifier, including embedded backticks."""
-    return "`" + name.replace("`", "``") + "`"
-
-
-def quote_table(name: str) -> str:
-    """Accept an unquoted table, schema.table, or catalog.schema.table name."""
-    parts = name.split(".")
-    if not 1 <= len(parts) <= 3 or any(not p.strip() or "`" in p for p in parts):
-        raise ConfigurationError(f"{name!r} must be an unquoted table identifier")
-    return ".".join(quote_identifier(p) for p in parts)
 
 
 def read_last_snapshot(spark: SparkSession, target_table: str) -> int | None:

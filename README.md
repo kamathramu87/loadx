@@ -1,8 +1,12 @@
 # loadx
 
-A PySpark library for **Slowly Changing Dimension Type 2 (SCD2)** transformations.
+A PySpark library for loading dimension and lookup tables:
 
-Tracks historical changes to dimensional data using valid/until date ranges, hash-based change detection, and active/delete flags.
+- **SCD2** (`SCD2Loader`) keeps the full history of every change.
+- **SCD1** (`SCD1Loader`) updates rows in place and keeps no history.
+- **Overwrite** (`OverwriteLoader`) replaces a whole table or part of it.
+
+SCD2 history uses valid_from/valid_until date ranges, SHA-256 hash-based change detection, and active/delete flags.
 
 ## Installation
 
@@ -182,7 +186,7 @@ ignored columns. This changes stored hash values from earlier releases; see
 [hash compatibility](docs/index.md#hash-compatibility) before comparing persisted
 hashes outside the loader.
 
-## Output columns
+## SCD2 output columns
 
 | Column | Description |
 |--------|-------------|
@@ -194,6 +198,55 @@ hashes outside the loader.
 | `insert_date` | Timestamp when this record version was written |
 | `latest_record_flag` | `True` for the most recent record per key (when `enable_latest_record_flag=True`) |
 | `upsert_flag` | `I` (insert) or `U` (update) for downstream merge operations |
+
+## Upsert without history (SCD1)
+
+Use `SCD1Loader` when only the latest values matter, such as fixing a customer's phone
+number. It keeps one row per business key in a Delta table.
+
+```python
+from loadx import SCD1Loader
+
+scd1 = SCD1Loader(spark_session=spark)
+customers = scd1.load(df_customers, "catalog.schema.dim_customer", "customer_id")
+```
+
+The first call creates the table. Later calls update rows whose values changed and
+insert new keys. Keys missing from the source stay in the table, so the source can hold
+all rows or only the changed ones. Rows are never deleted.
+
+The source needs one row per key. Exact duplicates are collapsed, and different rows for
+the same key raise `DataValidationError`. The table gets the source columns only; no
+date, hash or flag columns are added.
+
+## Replace a table or part of it (overwrite)
+
+Use `OverwriteLoader` to replace all rows, for example in a small lookup table, or only
+the rows matching a SQL condition, such as one date or partition.
+
+```python
+from loadx import OverwriteLoader
+
+overwrite = OverwriteLoader(spark_session=spark)
+
+# Replace the whole table
+overwrite.load(df_countries, "catalog.schema.country")
+
+# Replace one day and keep every other day
+overwrite.load(
+    df_orders,
+    "catalog.schema.orders",
+    replace_where="order_date = '2026-01-31'",
+)
+```
+
+With `replace_where`, every source row must match the condition, so running the same
+load again does not add rows. The table does not need to be partitioned. An empty source
+raises `EmptyDataExceptionError` instead of clearing the table.
+
+Both loaders need a Delta-enabled Spark session and an existing schema. An existing
+table must have the same column names as the source, in any order; schema evolution is
+not performed.
 
 ## Documentation
 

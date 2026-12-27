@@ -1,7 +1,5 @@
-"""
-Overwrite strategy — coming soon.
+from __future__ import annotations
 
-This module will provide a loader that performs a full table overwrite,
-replacing all existing data with the latest snapshot across supported
-backends (Spark/Databricks, Snowflake, BigQuery).
-"""
+from loadx.overwrite.loader import OverwriteLoader
+
+__all__ = ["OverwriteLoader"]
