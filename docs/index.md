@@ -4,7 +4,7 @@ A PySpark library for implementing **Slowly Changing Dimension Type 2 (SCD2)** t
 
 ## Installation
 
-Use the command for your tool. loadx needs Python 3.9 or later.
+Use the command for your tool:
 
 ```bash
 # pip
@@ -19,6 +19,9 @@ uv pip install loadx
 # Poetry
 poetry add loadx
 ```
+
+If Poetry reports that loadx is forbidden, limit your project's Python version to below 4,
+for example `requires-python = ">=3.11,<4"`.
 
 In a Databricks notebook, run this in its own cell:
 
