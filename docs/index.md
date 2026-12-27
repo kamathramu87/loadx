@@ -126,6 +126,35 @@ displays a scenario results table. Override the existing scratch schema with
 storage must permit table creation and writes. Each scenario cleans up its own
 uniquely named table.
 
+### Generate SQL (prototype)
+
+`generate_scd2_sql()` returns the load as a Spark SQL script instead of running it. You
+can review the script and run it without Python, for example in a Databricks SQL warehouse:
+
+```python
+from pathlib import Path
+
+from loadx import generate_scd2_sql
+
+script = generate_scd2_sql(
+    source_table="staging.employee",
+    target_table="gold.dim_employee",
+    columns=["employee_id", "name", "department", "snapshot_date"],
+    business_keys="employee_id",
+)
+Path("load_dim_employee.sql").write_text(str(script))
+```
+
+The same script does the first load and every later one. Its three statements create the
+table if it is missing, check the data, and merge the changes. Run them in order and stop
+at the first error. The resulting table matches `load()`, including `row_hash`, with
+these limits:
+
+- The column list is fixed, so generate the script again when the source columns change.
+- A late snapshot is not rejected if the load before it changed nothing. `load()`
+  detects this with a table property that the script does not use.
+- Extra columns in an existing target are left null for new rows instead of being rejected.
+
 ### History load
 
 To build a dimension from existing history, pass all past snapshots in one DataFrame.

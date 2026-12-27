@@ -5,6 +5,8 @@ Unreleased
 ----------
 
 - Add `SCD2Loader.load()` to transform a snapshot and merge it into a Delta table.
+- Prototype: `generate_scd2_sql()` writes the SCD2 load as a Spark SQL script that can
+  run without Python, for example in a SQL warehouse.
 - Document loading many past snapshots in one call.
 - Reject late snapshots that previously created overlapping versions. Closed
   `valid_until` dates now count towards freshness, and `load()` records the latest

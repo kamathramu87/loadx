@@ -46,13 +46,14 @@ Two public entry points on `SCD2Loader`:
 
 ```
 loadx/
-├── __init__.py              # exports SCD2Loader, SCD2ColumnNames, SourceType
+├── __init__.py              # exports SCD2Loader, SCD2ColumnNames, SourceType, generate_scd2_sql, SCD2Sql
 ├── exceptions.py            # Custom exception hierarchy
 ├── scd2/                    # SCD2 (history) strategy
 │   ├── __init__.py          # exports SCD2Loader
 │   ├── loader.py            # Public API: SCD2Loader + pipeline orchestration
 │   ├── config.py            # SCD2Config, SCD2ColumnNames dataclasses
 │   ├── delta.py             # Delta MERGE persistence and identifier quoting, used by load()
+│   ├── sql.py               # Prototype: generates the same load as a Spark SQL script
 │   └── transforms.py        # All pure functions: validation, hashing, data transforms
 ├── scd1/                    # Future: SCD1 (merge/upsert) strategy
 │   └── __init__.py          # stub with docstring only
@@ -103,6 +104,7 @@ SCD2Loader.load()
 - **`OPEN_END_DATE`** = `9999-12-31` marks currently active records. `open_end_date=None` is also supported, so comparisons against it must be null-safe. Use `transforms.open_end_timestamp()` rather than `f.lit(open_end_date)`, which depends on the Python process time zone.
 - **`source_type`**: `full` detects deletions between snapshots; `incremental` skips that and omits `delete_flag` from the output.
 - **Delta loads**: No schema evolution. The latest snapshot date is stored in the table property `loadx.last_snapshot_micros`, because a load without changes leaves no other trace of its date. Writers to one dimension must be serialized because the transformation reads the target before the atomic merge.
+- **Generated SQL**: `sql.py` restates the pipeline in SQL, so a change to `transforms.py` semantics needs the same change there. `tests/test_scd2_sql.py` compares its tables with `load()`.
 - **Python 3.9 is the minimum** and CI tests it alongside 3.11, so avoid newer syntax and stdlib features such as `enum.StrEnum`.
 
 ### Testing
