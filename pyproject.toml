@@ -3,7 +3,7 @@ name = "loadx"
 version = "0.1.1"
 description = "PySpark library for Slowly Changing Dimension Type 2 (SCD2) transformations"
 authors = [{ name = "Ramu Kamath", email = "ramu.kamath.1988@gmail.com" }]
-requires-python = ">=3.9,<4"
+requires-python = ">=3.11,<4"
 readme = "README.md"
 
 dependencies = [
@@ -48,7 +48,7 @@ testpaths = [
 ]
 
 [tool.ruff]
-target-version = "py39"
+target-version = "py311"
 line-length = 120
 fix = true
 select = [
