@@ -4,8 +4,26 @@ A PySpark library for implementing **Slowly Changing Dimension Type 2 (SCD2)** t
 
 ## Installation
 
+Use the command for your tool. loadx needs Python 3.9 or later.
+
 ```bash
+# pip
 pip install loadx
+
+# uv, in a project
+uv add loadx
+
+# uv, in an existing virtual environment
+uv pip install loadx
+
+# Poetry
+poetry add loadx
+```
+
+In a Databricks notebook, run this in its own cell:
+
+```python
+%pip install loadx
 ```
 
 The latest PyPI release, 0.1.1, does not include `load()` or the other changes listed
@@ -13,8 +31,20 @@ under "Unreleased" in the [changelog](https://github.com/kamathramu87/loadx/blob
 to use them:
 
 ```bash
+# pip
 pip install "git+https://github.com/kamathramu87/loadx.git@main"
+
+# uv, in a project
+uv add "loadx @ git+https://github.com/kamathramu87/loadx.git@main"
+
+# uv, in an existing virtual environment
+uv pip install "git+https://github.com/kamathramu87/loadx.git@main"
+
+# Poetry
+poetry add "git+https://github.com/kamathramu87/loadx.git#main"
 ```
+
+In a Databricks notebook, use `%pip install` with the same address as pip.
 
 ## Quick Start
 
