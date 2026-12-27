@@ -5,6 +5,10 @@ theme:
 extra_css:
   - stylesheets/fonts.css
 
+markdown_extensions:
+  - pymdownx.highlight
+  - pymdownx.superfences
+
 plugins:
   - search
   - mkdocstrings:
