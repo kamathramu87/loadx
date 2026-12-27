@@ -53,7 +53,7 @@ loadx/
 │   ├── loader.py            # Public API: SCD2Loader + pipeline orchestration
 │   ├── config.py            # SCD2Config, SCD2ColumnNames dataclasses
 │   ├── delta.py             # Delta MERGE persistence, used by load()
-│   ├── sql.py               # Prototype: generates the same load as a Spark SQL script
+│   ├── sql.py               # Generates the same load as a Spark SQL script
 │   └── transforms.py        # All pure functions: validation, hashing, data transforms
 ├── scd1/                    # SCD1 (upsert) strategy
 │   ├── loader.py            # Public API: SCD1Loader

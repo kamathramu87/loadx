@@ -138,7 +138,8 @@ operations. Closed history and unchanged rows remain intact. New tables omit the
 source-only `upsert_flag`; the returned DataFrame contains the full target history.
 
 All transformation options are supported, including custom SCD column names,
-`source_type`, and `enable_latest_record_flag`. Existing tables must have compatible
+`source_type`, and `enable_latest_record_flag`; see the
+[parameter table](#scd2loaderload). Existing tables must have compatible
 business and metadata columns; `snapshot_date` is optional. Schema evolution is
 not performed. Use an existing schema and a Delta-enabled Spark session. Serialize
 writers to the same dimension because transformation reads precede the atomic merge.
@@ -167,7 +168,7 @@ displays a scenario results table. Override the existing scratch schema with
 storage must permit table creation and writes. Each scenario cleans up its own
 uniquely named table.
 
-### Generate SQL (prototype)
+### Generate SQL
 
 `generate_scd2_sql()` returns the load as Spark SQL instead of running it. Use it to give
 SQL users a script they can read and run without Python, for example in a Databricks SQL
@@ -369,6 +370,24 @@ not performed.
 |---|---|---|
 | `spark_session` | `SparkSession \| None` | Existing SparkSession. Creates one if not provided. |
 
+### `SCD2Loader.load(...)`
+
+Takes the options of `slowly_changing_dimension()`, with a table name instead of
+`df_tgt`. Returns the complete table after the load.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `df_src` | `DataFrame` | — | Source rows, from one or more snapshots |
+| `target_table` | `str` | — | Unquoted `table`, `schema.table` or `catalog.schema.table`. Created if missing; its schema must exist |
+| `business_keys` | `list[str] \| str` | — | Columns that uniquely identify a dimension row |
+| `date_column` | `str` | `snapshot_date` | Snapshot column of Spark type `date`, `timestamp`, `timestamp_ntz`, or parseable `string`; normalized to `timestamp` |
+| `ignore_columns` | `list[str] \| None` | `None` | Columns whose changes do not create a new version |
+| `non_copy_fields` | `list[str] \| None` | `None` | Source columns that are not written to the table |
+| `open_end_date` | `datetime \| None` | `9999-12-31` | `valid_until` value for active records. Use the same value for every load |
+| `scd_columns` | `SCD2ColumnNames \| dict[str, str] \| None` | `None` | Override default SCD2 output column names. Use the same names for every load |
+| `enable_latest_record_flag` | `bool` | `False` | Adds a `latest_record_flag` column marking the most recent record per business key. Set it from the first load |
+| `source_type` | `SourceType` | `SourceType.FULL` | `FULL` for complete snapshots, where a missing key means it was deleted. `INCREMENTAL` for feeds with only new or changed records. Use the same value for every load |
+
 ### `SCD1Loader.load(...)`
 
 | Parameter | Type | Default | Description |
@@ -457,6 +476,54 @@ Invalid input raises an error before any processing, so it can't silently change
 - Malformed strings raise `DataValidationError` with ANSI mode either enabled or disabled. Normalization runs before null, duplicate, freshness, and ordering checks. Equivalent strings denote the same snapshot: identical rows collapse, and differing attributes for the same key and instant raise a conflict. The output snapshot column and validity bounds use `TimestampType`, even when `spark.sql.timestampType` prefers `TIMESTAMP_NTZ`.
 - Each business key can have at most one row per snapshot date. Exact duplicate rows are allowed and collapsed; rows with the same key and date but different values are rejected, because there is no deterministic way to choose between them.
 - `df_tgt` must satisfy the [target contract](#target-contract).
+
+## Common problems
+
+Find the text of your error below. Values in the messages, such as column names and
+dates, will differ. None of these errors changes rows in the table, so you can fix the
+cause and run the load again.
+
+### Snapshots and dates
+
+| Error or symptom | Cause | Fix |
+|---|---|---|
+| `Source data (...) is older than target data (...)` | The table was already loaded with a later snapshot. | Load snapshots in date order. To add older history, load everything into a new table; see [History load](#history-load). |
+| `Missing required columns: ['snapshot_date']` | The source has no column with the default date name, or a business key is misspelled. | Pass your column's name as `date_column`. If the data has no date, add one: `df.withColumn("snapshot_date", f.current_date())`, with `f` from `import pyspark.sql.functions as f`. |
+| `contains a value that cannot be parsed as a timestamp` | The date is a string in a format such as `31/01/2024`. | Parse it first: `f.to_date("snapshot_date", "dd/MM/yyyy")`. |
+| A corrected row does not appear, and there is no error | Rows dated on or before the latest `valid_from` in the table are ignored. | Send the correction with a later snapshot date. |
+
+### Keys and duplicates
+
+| Error or symptom | Cause | Fix |
+|---|---|---|
+| `have conflicting rows with different values` | One key has several different rows for the same snapshot date. | Keep one row per key and date, or add the column that tells the rows apart to `business_keys`. |
+| `Source has different rows for the same business key` | `SCD1Loader` found several different rows for one key. | Pass only the latest row for each key. |
+| `have a null value in business keys or date_column` | A key or date is empty. | Fix or filter out those rows. |
+| `Target has more than one active record for business key(s)` | The table was changed outside loadx, two loads ran at once, or the key was changed. | Close the extra versions, use the original `business_keys`, and run one load at a time per table. |
+
+### Columns and options
+
+| Error or symptom | Cause | Fix |
+|---|---|---|
+| `Target DataFrame is missing columns: [...]` | The source has a new column. loadx does not change the table's columns. | Add the column with `ALTER TABLE ... ADD COLUMNS`, or list it in `non_copy_fields` to leave it out. After adding it, keys with a value in the new column get a new version. |
+| `Target DataFrame is missing columns: ['latest_record_flag']` | `enable_latest_record_flag` was switched on after the first load. | Leave it off, or rebuild the table with it on. |
+| `Merge source is missing target columns: [...]` | The table has a column that the source no longer has. | Add it back to the source, for example as nulls: `df.withColumn("city", f.lit(None).cast("string"))`. Keys that had a value get a new version. |
+| `delete_flag` is reported missing | `source_type` differs from earlier loads. | Use the same `source_type` for every load of a table. |
+| `Source columns use names reserved for SCD2 output or processing` | A source column is called, for example, `valid_from`. | Rename it, or rename the output column with `scd_columns`. |
+| `Target has rows with active_flag = true whose valid_until differs from open_end_date` | `open_end_date` or the Spark session time zone differs from earlier loads. | Use the values the table was written with. |
+| `Source and target columns differ` | `SCD1Loader` or `OverwriteLoader` got different columns from the table's. | Make the column names match. The order does not matter. |
+| `Source has rows that do not match replace_where` | Some source rows are outside the slice being replaced. | Filter the source with the same condition. |
+
+### Spark and tables
+
+| Error or symptom | Cause | Fix |
+|---|---|---|
+| `Failed to find the data source: delta` | The Spark session has no Delta support. | Run on Databricks, or [set up Delta](https://docs.delta.io/latest/quick-start.html) in your session. |
+| `SCHEMA_NOT_FOUND` | loadx creates tables but not schemas. | Run `CREATE SCHEMA` first, or check the name. |
+| `must be an unquoted table identifier` | The table name has backticks, an empty part or more than three parts. | Pass `catalog.schema.table` without backticks. |
+| `Empty dataframe, exiting ... load` | The source has no rows. | Check the filter or path that produced it. To skip empty batches, catch `EmptyDataExceptionError`. |
+| `TABLE_OR_VIEW_NOT_FOUND` when running `script.preview` | The preview reads the target table, which does not exist yet. | Run the first statement of the script to create it, or run the full load. |
+| `loadx: ...` when running generated SQL | The script found invalid source or target data. | The text after `loadx:` names the problem. The causes are the same as above. |
 
 ## Exceptions
 

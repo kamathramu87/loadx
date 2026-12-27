@@ -161,6 +161,27 @@ history = loader.load(past, "catalog.schema.dim_employee_history", "employee_id"
 Load the oldest history first, because snapshots older than the last load are not
 added later. See [history load](docs/index.md#history-load) for the rules.
 
+### Generate SQL
+
+`generate_scd2_sql()` returns the load as a Spark SQL script instead of running it. SQL
+users can read it and run it without Python, for example in a Databricks SQL warehouse.
+
+```python
+from loadx import generate_scd2_sql
+
+script = generate_scd2_sql(
+    source_table="staging.employee",
+    target_table="gold.dim_employee",
+    columns=spark.table("staging.employee").columns,
+    business_keys="employee_id",
+)
+print(script)  # the load, to copy into a SQL editor or save as a .sql file
+print(script.preview)  # a read-only query showing what the load would change
+```
+
+The same script does the first load and every later one. The preview needs an existing
+target table. See [Generate SQL](docs/index.md#generate-sql) for the limits.
+
 ### Databricks bundle integration job
 
 The Databricks Asset Bundle in `databricks.yml` builds this checkout into a wheel
@@ -284,3 +305,5 @@ not performed.
 ## Documentation
 
 Full documentation at [kamathramu87.github.io/loadx](https://kamathramu87.github.io/loadx).
+If a load fails, look up the error under
+[common problems](https://kamathramu87.github.io/loadx/#common-problems).

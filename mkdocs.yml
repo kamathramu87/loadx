@@ -30,7 +30,7 @@ nav:
               - Loader: api/scd2/loader.md
               - Config: api/scd2/config.md
               - Transforms: api/scd2/transforms.md
-              - SQL (prototype): api/scd2/sql.md
+              - SQL generation: api/scd2/sql.md
           - SCD1 (Upsert): api/scd1/loader.md
           - Overwrite: api/overwrite/loader.md
       - Exceptions: api/exceptions.md
