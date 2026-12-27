@@ -35,9 +35,9 @@ make docs-test
 
 ## Architecture
 
-This is a **PySpark library** for Slowly Changing Dimension Type 2 (SCD2) transformations. It tracks historical changes to dimensional data using valid_from/valid_until date ranges, hash-based change detection, and active/delete flags.
+This is a **PySpark library** for loading dimension tables. `SCD1Loader.load()` upserts without history and `OverwriteLoader.load()` replaces a table or a slice of it; both only write to Delta tables. The rest of this file covers the main strategy, Slowly Changing Dimension Type 2 (SCD2), which tracks historical changes to dimensional data using valid_from/valid_until date ranges, hash-based change detection, and active/delete flags.
 
-Two public entry points on `SCD2Loader`:
+SCD2 has two public entry points on `SCD2Loader`:
 
 - `slowly_changing_dimension()` is a transformation only. With `df_tgt` it returns merge operations (`upsert_flag` `I`/`U`), not the full target table.
 - `load()` runs the same pipeline and persists to a Delta table, then returns the full persisted table. It needs a Delta-enabled Spark session.
@@ -46,20 +46,23 @@ Two public entry points on `SCD2Loader`:
 
 ```
 loadx/
-├── __init__.py              # exports SCD2Loader, SCD2ColumnNames, SourceType, generate_scd2_sql, SCD2Sql
+├── __init__.py              # exports SCD1Loader, SCD2Loader, OverwriteLoader, SCD2ColumnNames, SourceType, generate_scd2_sql, SCD2Sql
 ├── exceptions.py            # Custom exception hierarchy
 ├── scd2/                    # SCD2 (history) strategy
 │   ├── __init__.py          # exports SCD2Loader
 │   ├── loader.py            # Public API: SCD2Loader + pipeline orchestration
 │   ├── config.py            # SCD2Config, SCD2ColumnNames dataclasses
-│   ├── delta.py             # Delta MERGE persistence and identifier quoting, used by load()
+│   ├── delta.py             # Delta MERGE persistence, used by load()
 │   ├── sql.py               # Prototype: generates the same load as a Spark SQL script
 │   └── transforms.py        # All pure functions: validation, hashing, data transforms
-├── scd1/                    # Future: SCD1 (merge/upsert) strategy
-│   └── __init__.py          # stub with docstring only
-├── overwrite/               # Future: overwrite strategy
-│   └── __init__.py          # stub with docstring only
+├── scd1/                    # SCD1 (upsert) strategy
+│   ├── loader.py            # Public API: SCD1Loader
+│   ├── delta.py             # Delta MERGE that updates changed rows and inserts new keys
+│   └── transforms.py        # Source and target validation
+├── overwrite/               # Overwrite strategy
+│   └── loader.py            # Public API: OverwriteLoader (whole table or replace_where)
 └── utils/
+    ├── delta.py             # Identifier quoting and column checks shared by strategies
     ├── spark_factory.py     # SparkSession factory
     └── logging_config.py    # Centralized logging
 ```

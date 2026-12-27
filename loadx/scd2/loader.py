@@ -17,10 +17,10 @@ from loadx.scd2.config import (
 )
 from loadx.scd2.delta import (
     merge_changes,
-    quote_table,
     read_last_snapshot,
     record_last_snapshot,
 )
+from loadx.utils.delta import quote_table
 from loadx.utils.spark_factory import SparkSessionFactory
 
 if TYPE_CHECKING:

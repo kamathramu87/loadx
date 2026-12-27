@@ -1,0 +1,74 @@
+"""SCD1 (upsert) strategy: update rows in place and keep no history."""
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING
+
+from loadx.scd1.delta import merge_upsert
+from loadx.scd1.transforms import prepare_source, validate_target
+from loadx.utils.delta import quote_table, validate_same_columns
+from loadx.utils.spark_factory import SparkSessionFactory
+
+if TYPE_CHECKING:
+    from pyspark.sql import DataFrame, SparkSession
+
+logger = logging.getLogger(__name__)
+
+
+class SCD1Loader:
+    """Slowly Changing Dimension Type 1 loader for Delta tables.
+
+    Keeps one row per business key. A changed row replaces the old one, so earlier
+    values are not kept. Use `SCD2Loader` when history matters.
+    """
+
+    def __init__(self, spark_session: SparkSession | None = None) -> None:
+        self.spark = SparkSessionFactory.get_or_create_session(spark_session)
+
+    def load(
+        self,
+        df_src: DataFrame,
+        target_table: str,
+        business_keys: list[str] | str,
+    ) -> DataFrame:
+        """Upsert the source into a Delta table and return the full table.
+
+        Creates the table if it is missing. Otherwise, rows whose key exists are
+        updated if any value changed, and rows with a new key are inserted, in one
+        atomic merge. Target rows whose key is not in the source are kept, so the
+        source can hold all rows or only the changed ones. Rows are never deleted.
+
+        Requires a Delta-enabled Spark session and an existing schema.
+
+        Args:
+            df_src: Source rows, one per business key. Exact duplicates are collapsed.
+            target_table: Unquoted table, schema.table, or catalog.schema.table name.
+                An existing table must have the same column names as the source, in
+                any order. Schema evolution is not performed.
+            business_keys: Column(s) that uniquely identify a row.
+
+        Returns:
+            The complete persisted table
+
+        Raises:
+            EmptyDataExceptionError: When the source is empty
+            BusinessKeysEmptyError: When no business keys are provided
+            ConfigurationError: When the table name is invalid
+            DataValidationError: When a key is missing or null, the source has
+                different rows for one key, the target has several rows for one key,
+                the source has map columns, or the source and target columns differ
+        """
+        table = quote_table(target_table)
+        keys = [business_keys] if isinstance(business_keys, str) else business_keys
+        source = prepare_source(df_src, keys)
+
+        if self.spark.catalog.tableExists(table):
+            target = self.spark.table(table)
+            validate_same_columns(source.columns, target.columns)
+            validate_target(target, keys)
+            logger.info("Merging into %s", table)
+            merge_upsert(self.spark, source, target_table, keys)
+        else:
+            logger.info("Creating %s", table)
+            source.write.format("delta").mode("error").saveAsTable(table)
+        return self.spark.table(table)

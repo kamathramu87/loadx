@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timezone
-from uuid import uuid4
 
 import pyspark.sql.functions as f
 import pytest
@@ -13,13 +12,6 @@ from loadx.exceptions import DataValidationError, OldDataExceptionError
 from loadx.scd2.delta import LAST_SNAPSHOT_PROPERTY
 
 SOURCE_TYPES = [SourceType.FULL, SourceType.INCREMENTAL]
-
-
-@pytest.fixture
-def table(spark):
-    name = f"dim_{uuid4().hex}"
-    yield name
-    spark.sql(f"DROP TABLE IF EXISTS {name}")
 
 
 @pytest.fixture
