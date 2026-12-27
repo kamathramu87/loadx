@@ -35,33 +35,30 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class SCD2Sql:
-    """The SQL statements of one SCD2 load, to be run in this order.
+    """The SQL of one SCD2 load. `str()` gives the complete load script.
 
     Attributes:
         create_table: Creates the target Delta table, empty, if it is missing.
-        checks: Fails with a message if the source or target data is invalid.
-        merge: Writes the changes to the target in one atomic MERGE.
+        merge: Checks the data and writes the changes in one atomic MERGE.
+        preview: Read-only query with the same checks. Returns the rows that merge
+            would write: `upsert_flag` is `I` for a new version and `U` for an
+            existing version that it closes. The target table must exist.
     """
 
     create_table: str
-    checks: str
     merge: str
+    preview: str
 
     @property
     def statements(self) -> list[str]:
-        """The statements in the order they must run."""
-        return [self.create_table, self.checks, self.merge]
+        """The load statements in the order they must run."""
+        return [self.create_table, self.merge]
 
     def __str__(self) -> str:
-        """The complete script, ready to save as a .sql file."""
-        titles = [
-            "1. Create the target table if it is missing",
-            "2. Stop here if the source or target data is invalid",
-            "3. Close, insert and update versions",
-        ]
-        return "\n\n".join(
-            f"-- {title}\n{statement};"
-            for title, statement in zip(titles, self.statements)
+        return (
+            f"-- 1. Create the target table if it is missing\n{self.create_table};\n\n"
+            "-- 2. Check the data, then close, insert and update versions\n"
+            f"{self.merge};"
         )
 
 
@@ -80,8 +77,8 @@ def generate_scd2_sql(
     """Generate the SQL that loads source_table into an SCD2 Delta table.
 
     Needs no Spark session. The same script does the first load and all later ones.
-    Run all statements in order and stop at the first error: the merge relies on
-    the checks before it. Serialize writers to each target.
+    Invalid source or target data makes the merge and the preview fail with a message
+    that starts with "loadx:", and nothing is written. Serialize writers to each target.
 
     Unlike `SCD2Loader.load()`, the script neither reads nor writes the table property
     loadx.last_snapshot_micros. A late snapshot that follows a load without any
@@ -160,7 +157,12 @@ class _SqlBuilder:
         self.is_full = config.source_type == SourceType.FULL
 
     def build(self) -> SCD2Sql:
-        return SCD2Sql(self._create_table(), self._checks(), self._merge())
+        changes = self._changes_query()
+        return SCD2Sql(
+            create_table=self._create_table(),
+            merge=self._merge(changes),
+            preview=f"{changes}\nORDER BY {self.keys}, {self.valid_from}",
+        )
 
     def _column_list(self, date_expression: str | None = None) -> str:
         """Source columns in order, optionally with a new value for the date."""
@@ -204,6 +206,11 @@ FROM {self.source}
 WHERE false"""  # -- all identifiers are quoted
 
     def _checks(self) -> str:
+        """CTEs ending in loadx_bounds, which every later step reads.
+
+        Bad data raises an error there. Filtering on the result also means that no
+        rows could reach the merge if an engine skipped the error.
+        """
         has_null = " OR ".join(
             f"{q(c)} IS NULL"
             for c in [*self.config.business_keys, self.config.date_column]
@@ -212,7 +219,7 @@ WHERE false"""  # -- all identifiers are quoted
         failures = [
             ("source_rows = 0", "Source is empty"),
             (
-                "date_type NOT IN ('date', 'timestamp', 'timestamp_ntz', 'string')",
+                "date_type NOT IN ('date', 'timestamp', 'timestamp_ntz') AND date_type NOT LIKE 'string%'",
                 f"{date} must be a date, timestamp, timestamp_ntz or string",
             ),
             ("null_rows > 0", f"Source has nulls in business keys or {date}"),
@@ -236,10 +243,10 @@ WHERE false"""  # -- all identifiers are quoted
             ("latest_snapshot < last_snapshot", "Source is older than the target"),
         ]
         cases = "\n".join(
-            f"  WHEN {condition} THEN raise_error({_string('loadx: ' + message)})"
+            f"    WHEN {condition} THEN raise_error({_string('loadx: ' + message)})"
             for condition, message in failures
         )
-        return f"""WITH loadx_source AS (
+        return f"""loadx_source_stats AS (
   SELECT
     count(*) AS source_rows,
     max(typeof({self.date})) AS date_type,
@@ -270,15 +277,20 @@ loadx_duplicates AS (
     GROUP BY {self.keys}
     HAVING count(*) > 1
   )
-)
-SELECT CASE
+),
+loadx_checks AS (
+  SELECT last_valid_from, last_snapshot, CASE
 {cases}
-  ELSE 'ok'
-END AS checks
-FROM loadx_source
-CROSS JOIN loadx_conflicts
-CROSS JOIN loadx_target
-CROSS JOIN loadx_duplicates"""  # noqa: S608 -- all identifiers are quoted
+    ELSE 'ok'
+  END AS status
+  FROM loadx_source_stats
+  CROSS JOIN loadx_conflicts
+  CROSS JOIN loadx_target
+  CROSS JOIN loadx_duplicates
+),
+loadx_bounds AS (
+  SELECT last_valid_from, last_snapshot FROM loadx_checks WHERE status = 'ok'
+)"""  # noqa: S608 -- all identifiers are quoted
 
     def _row_hash(self) -> str:
         """Same payload as transforms.apply_hash_columns, so stored hashes match."""
@@ -375,8 +387,8 @@ LEFT SEMI JOIN (SELECT * FROM loadx_changes WHERE {UPSERT_FLAG_COLUMN} = 'I') AS
   ON {same_key}
 WHERE {q(latest)} AND NOT ({self.is_active})"""  # noqa: S608 -- all identifiers are quoted
 
-    def _merge(self) -> str:
-        output, _ = self._output()
+    def _changes_query(self) -> str:
+        """The rows to write, used by both the merge and the preview."""
         row_hash = q(self.names.row_hash)
         source_columns = ", ".join(f"s.{q(c)}" for c in self.columns)
         target_columns = ", ".join(
@@ -392,17 +404,7 @@ WHERE {q(latest)} AND NOT ({self.is_active})"""  # noqa: S608 -- all identifiers
             if self.config.enable_latest_record_flag
             else ""
         )
-        match = "\n  AND ".join(
-            f"t.{q(c)} = s.{q(c)}"
-            for c in [*self.config.business_keys, self.names.valid_from]
-        )
-        assignments = ",\n  ".join(f"t.{q(c)} = s.{q(c)}" for c in output)
-        return f"""MERGE INTO {self.target} AS t
-USING (
-WITH loadx_bounds AS (
-  {self._bounds}
-  FROM {self.target}
-),
+        return f"""WITH {self._checks()},
 loadx_source AS (
   SELECT DISTINCT {self._column_list(self._parsed_date)}
   FROM {self.source}
@@ -451,11 +453,22 @@ loadx_versions AS (
   FROM loadx_timeline
   WHERE NOT {COL_DELETED}
 ),
-{self._changes()}
+{self._changes()}"""  # noqa: S608 -- all identifiers are quoted
+
+    def _merge(self, changes: str) -> str:
+        output, _ = self._output()
+        match = "\n  AND ".join(
+            f"t.{q(c)} = s.{q(c)}"
+            for c in [*self.config.business_keys, self.names.valid_from]
+        )
+        assignments = ",\n  ".join(f"t.{q(c)} = s.{q(c)}" for c in output)
+        return f"""MERGE INTO {self.target} AS t
+USING (
+{changes}
 ) AS s
 ON {match}
 WHEN MATCHED AND s.{UPSERT_FLAG_COLUMN} = 'U' THEN UPDATE SET
   {assignments}
 WHEN NOT MATCHED AND s.{UPSERT_FLAG_COLUMN} = 'I' THEN INSERT
   ({", ".join(q(c) for c in output)})
-  VALUES ({", ".join(f"s.{q(c)}" for c in output)})"""  # noqa: S608 -- all identifiers are quoted
+  VALUES ({", ".join(f"s.{q(c)}" for c in output)})"""  # -- all identifiers are quoted

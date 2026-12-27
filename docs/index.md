@@ -128,27 +128,33 @@ uniquely named table.
 
 ### Generate SQL (prototype)
 
-`generate_scd2_sql()` returns the load as a Spark SQL script instead of running it. You
-can review the script and run it without Python, for example in a Databricks SQL warehouse:
+`generate_scd2_sql()` returns the load as Spark SQL instead of running it. Use it to give
+SQL users a script they can read and run without Python, for example in a Databricks SQL
+warehouse, or to check what a load would change before running it.
 
 ```python
-from pathlib import Path
-
 from loadx import generate_scd2_sql
 
 script = generate_scd2_sql(
     source_table="staging.employee",
     target_table="gold.dim_employee",
-    columns=["employee_id", "name", "department", "snapshot_date"],
+    columns=spark.table("staging.employee").columns,
     business_keys="employee_id",
 )
-Path("load_dim_employee.sql").write_text(str(script))
+print(script)  # the load, to copy into a SQL editor or save as a .sql file
+print(script.preview)  # a read-only query showing what the load would change
 ```
 
-The same script does the first load and every later one. Its three statements create the
-table if it is missing, check the data, and merge the changes. Run them in order and stop
-at the first error. The resulting table matches `load()`, including `row_hash`, with
-these limits:
+**The load** creates the table if it is missing, then checks the data and merges the
+changes in one statement. The same script does the first load and every later one. The
+resulting table matches `load()`, including `row_hash`.
+
+**The preview** returns the rows the load would write, with `upsert_flag` `I` for a new
+version and `U` for an existing version that it closes. No rows mean nothing would
+change. The target table must exist.
+
+Both fail with a message starting with `loadx:` if the source or target data is invalid,
+such as null keys or an old snapshot. Limits:
 
 - The column list is fixed, so generate the script again when the source columns change.
 - A late snapshot is not rejected if the load before it changed nothing. `load()`

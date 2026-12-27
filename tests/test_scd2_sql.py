@@ -32,11 +32,13 @@ class Dimension:
         self.expected = f"py_{suffix}"
         self.actual = f"sql_{suffix}"
 
-    def run_sql(self, rows, schema=SCHEMA):
+    def script(self, rows, schema=SCHEMA):
         df = self.spark.createDataFrame(rows, schema)
         df.createOrReplaceTempView(self.source)
-        script = generate_scd2_sql(self.source, self.actual, df.columns, **self.options)
-        for statement in script.statements:
+        return generate_scd2_sql(self.source, self.actual, df.columns, **self.options)
+
+    def run_sql(self, rows, schema=SCHEMA):
+        for statement in self.script(rows, schema).statements:
             self.spark.sql(statement).collect()
 
     def load(self, rows):
@@ -141,12 +143,15 @@ def test_composite_key(dimension):
         ([row(1, "A", 1)], "older than the target"),
     ],
 )
-def test_invalid_source_stops_before_the_merge(dimension, rows, message):
+def test_invalid_source_is_rejected(spark, dimension, rows, message):
     dim = dimension()
     dim.run_sql([row(1, "A", 2)])
     before = dim.rows(dim.actual)
-    with pytest.raises(Exception, match=message):
-        dim.run_sql(rows)
+    script = dim.script(rows)
+    with pytest.raises(Exception, match=f"loadx: .*{message}"):
+        spark.sql(script.merge).collect()
+    with pytest.raises(Exception, match=f"loadx: .*{message}"):
+        spark.sql(script.preview).collect()
     assert dim.rows(dim.actual) == before
 
 
@@ -169,6 +174,31 @@ def test_duplicate_active_target_rows_are_rejected(spark, dimension):
     spark.sql(f"INSERT INTO {dim.actual} SELECT * FROM {dim.actual}")
     with pytest.raises(Exception, match="more than one active row"):
         dim.run_sql([row(1, "A", 2)])
+
+
+@pytest.mark.parametrize("latest_flag", [False, True])
+def test_preview_shows_the_changes_without_writing(spark, dimension, latest_flag):
+    dim = dimension(enable_latest_record_flag=latest_flag)
+    dim.run_sql([row(1, "A", 1), row(2, "B", 1), row(3, "C", 1)])
+    dim.run_sql([row(1, "A", 2), row(3, "C", 2)])
+    before = spark.table(dim.actual).collect()
+
+    # Key 1 changes, key 2 reappears, key 3 is deleted.
+    batch = [row(1, "Z", 3), row(2, "B", 3)]
+    preview = spark.sql(dim.script(batch).preview)
+    expected = SCD2Loader(spark).slowly_changing_dimension(
+        spark.createDataFrame(batch, SCHEMA),
+        df_tgt=spark.table(dim.actual),
+        **dim.options,
+    )
+
+    def rows(df):
+        return sorted(map(repr, df.drop("insert_date").collect()))
+
+    assert preview.columns == expected.columns
+    assert rows(preview) == rows(expected)
+    assert len(rows(preview)) == (5 if latest_flag else 4)
+    assert spark.table(dim.actual).collect() == before
 
 
 def test_load_can_continue_a_table_written_by_sql(spark, dimension):
