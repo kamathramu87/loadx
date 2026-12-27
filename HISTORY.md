@@ -28,6 +28,7 @@ Unreleased
 - Clear the previous latest flag when a deleted key reappears, preserving its
   historical attributes and dates. This mode requires the full target history
   and its SCD2 output columns.
+- Require Python 3.11 or later. Python 3.9 and 3.10 are no longer supported.
 - Run CI checks for every pull request and main-branch push.
 - Align development and published dependencies on PySpark 3.5.x, and use the
   same Black version locally and in pre-commit. Remove unused overlapping tools.

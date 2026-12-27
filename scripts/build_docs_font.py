@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.9"
+# requires-python = ">=3.11"
 # dependencies = ["fonttools==4.60.1", "skia-pathops==0.9.2", "brotli==1.2.0"]
 # ///
 """Draw Halfopen, the typeface of the loadx documentation, and write its WOFF2 files.

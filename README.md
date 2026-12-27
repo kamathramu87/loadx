@@ -10,6 +10,8 @@ Tracks historical changes to dimensional data using valid/until date ranges, has
 pip install loadx
 ```
 
+The next release requires Python 3.11 or later; 0.1.1 also supports 3.9 and 3.10.
+
 The latest PyPI release, 0.1.1, does not include `load()` or the other changes listed
 under "Unreleased" in the [changelog](HISTORY.md). Until the next release, install from `main`
 to use them:

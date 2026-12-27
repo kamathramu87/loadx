@@ -103,7 +103,7 @@ SCD2Loader.load()
 - **`OPEN_END_DATE`** = `9999-12-31` marks currently active records. `open_end_date=None` is also supported, so comparisons against it must be null-safe. Use `transforms.open_end_timestamp()` rather than `f.lit(open_end_date)`, which depends on the Python process time zone.
 - **`source_type`**: `full` detects deletions between snapshots; `incremental` skips that and omits `delete_flag` from the output.
 - **Delta loads**: No schema evolution. The latest snapshot date is stored in the table property `loadx.last_snapshot_micros`, because a load without changes leaves no other trace of its date. Writers to one dimension must be serialized because the transformation reads the target before the atomic merge.
-- **Python 3.9 is the minimum** and CI tests it alongside 3.11, so avoid newer syntax and stdlib features such as `enum.StrEnum`.
+- **Python 3.11 is the minimum** and CI tests it alongside 3.13, so avoid syntax and stdlib features added after 3.11.
 
 ### Testing
 
