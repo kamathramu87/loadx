@@ -93,7 +93,7 @@ def test_existing_load_uses_full_target_and_custom_version_key():
         "snapshot_date",
         "upsert_flag",
     ]
-    with patch("loadx.scd2.loader.merge_changes") as merge:
+    with patch("loadx.scd2.delta.merge_changes") as merge:
         source = MagicMock()
         loader.load(
             source,

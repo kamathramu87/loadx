@@ -35,7 +35,7 @@ def prepare_source(df_src: DataFrame, business_keys: list[str]) -> DataFrame:
         raise DataValidationError(
             f"Source has rows with a null value in business keys {business_keys}"
         )
-    conflicts = _duplicate_keys(rows, business_keys)
+    conflicts = duplicate_keys(rows, business_keys)
     if conflicts:
         raise DataValidationError(
             f"Source has different rows for the same business key, e.g. {conflicts}. "
@@ -46,14 +46,14 @@ def prepare_source(df_src: DataFrame, business_keys: list[str]) -> DataFrame:
 
 def validate_target(df_tgt: DataFrame, business_keys: list[str]) -> None:
     """Reject targets where one source row would update several target rows."""
-    duplicates = _duplicate_keys(df_tgt, business_keys)
+    duplicates = duplicate_keys(df_tgt, business_keys)
     if duplicates:
         raise DataValidationError(
             f"Target has more than one row for business key(s), e.g. {duplicates}"
         )
 
 
-def _duplicate_keys(df: DataFrame, business_keys: list[str]) -> list[dict[str, Any]]:
+def duplicate_keys(df: DataFrame, business_keys: list[str]) -> list[dict[str, Any]]:
     # The keys are renamed so that no key can clash with the count column.
     keys = [
         f.col(quote_identifier(c)).alias(f"key_{i}")

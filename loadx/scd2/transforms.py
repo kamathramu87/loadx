@@ -279,7 +279,7 @@ def _validate_target_open_end_date(df_tgt: DataFrame, config: SCD2Config) -> Non
     active_flag = config.scd_columns.active_flag
     if active_flag not in df_tgt.columns:
         return
-    unrecognised = df_tgt.filter(col(active_flag) & ~_is_active(config))
+    unrecognised = df_tgt.filter(col(active_flag) & ~is_active(config))
     if not unrecognised.isEmpty():
         raise DataValidationError(
             f"Target has rows with {active_flag} = true whose "
@@ -307,7 +307,7 @@ def validate_data_freshness(
     row = df_tgt.agg(
         _max_micros(col(config.scd_columns.valid_from)).alias("valid_from"),
         _max_micros(
-            f.when(~_is_active(config), col(config.scd_columns.valid_until))
+            f.when(~is_active(config), col(config.scd_columns.valid_until))
         ).alias("closed"),
     ).first()
     if row is None or row["valid_from"] is None:
@@ -356,7 +356,7 @@ def open_end_timestamp(config: SCD2Config) -> Column:
     return f.lit(str(value)).cast(TimestampType())
 
 
-def _is_active(config: SCD2Config) -> Column:
+def is_active(config: SCD2Config) -> Column:
     return col(config.scd_columns.valid_until).eqNullSafe(open_end_timestamp(config))
 
 
@@ -382,7 +382,7 @@ def output_scd_columns(config: SCD2Config) -> list[str]:
 
 
 def active_target_rows(df_tgt: DataFrame, config: SCD2Config) -> DataFrame:
-    return df_tgt.filter(_is_active(config))
+    return df_tgt.filter(is_active(config))
 
 
 # ---------------------------------------------------------------------------
@@ -395,6 +395,28 @@ def prepare_source_data(df_src: DataFrame, config: SCD2Config) -> DataFrame:
     for name in (COL_ORIG_VALID_FROM, COL_ORIG_VALID_UNTIL, COL_ORIG_INSERT_DATE):
         df = df.withColumn(name, f.lit(None).cast(TimestampType()))
     return df
+
+
+def active_versions(
+    df_tgt: DataFrame, config: SCD2Config, version_date: Column
+) -> DataFrame:
+    """Active target rows in the pipeline's layout, dated `version_date`.
+
+    `version_date` may refer to `COL_ORIG_VALID_FROM`, the start of each version.
+    """
+    # Targets of slowly_changing_dimension() may lack this column.
+    insert_date = config.scd_columns.insert_date
+    orig_insert_date = (
+        col(insert_date) if insert_date in df_tgt.columns else f.current_timestamp()
+    )
+    return (
+        active_target_rows(df_tgt, config)
+        .withColumn(COL_ORIG_INSERT_DATE, orig_insert_date.cast(TimestampType()))
+        .withColumnRenamed(config.scd_columns.valid_from, COL_ORIG_VALID_FROM)
+        .withColumnRenamed(config.scd_columns.valid_until, COL_ORIG_VALID_UNTIL)
+        .drop(*config.scd_columns.column_list())
+        .withColumn(config.date_column, version_date)
+    )
 
 
 def handle_incremental_load(
@@ -411,22 +433,9 @@ def handle_incremental_load(
     tgt_max_date = f.timestamp_micros(f.lit(tgt_max_micros))
     last_snapshot_date = f.timestamp_micros(f.lit(last_snapshot_micros))
 
-    # Targets of slowly_changing_dimension() may lack this column.
-    insert_date = config.scd_columns.insert_date
-    orig_insert_date = (
-        col(insert_date) if insert_date in df_tgt.columns else f.current_timestamp()
-    )
-
     # Closed history rows never change; merging them would tie on tgt_max_date
     # in the date-ordered windows and corrupt the active version.
-    df_tgt_base = (
-        active_target_rows(df_tgt, config)
-        .withColumn(COL_ORIG_INSERT_DATE, orig_insert_date.cast(TimestampType()))
-        .withColumnRenamed(config.scd_columns.valid_from, COL_ORIG_VALID_FROM)
-        .withColumnRenamed(config.scd_columns.valid_until, COL_ORIG_VALID_UNTIL)
-        .drop(*config.scd_columns.column_list())
-        .withColumn(config.date_column, tgt_max_date)
-    )
+    df_tgt_base = active_versions(df_tgt, config, tgt_max_date)
 
     # The last snapshot date itself stays eligible: a corrected snapshot can be
     # re-sent for a date that opened no version yet.
@@ -554,7 +563,7 @@ def add_support_columns(df: DataFrame, config: SCD2Config) -> DataFrame:
         )
         .withColumn(
             config.scd_columns.active_flag,
-            _is_active(config),
+            is_active(config),
         )
         .withColumn(
             UPSERT_FLAG_COLUMN,
@@ -629,7 +638,7 @@ def clear_previous_latest_flags(
         *cols(config.business_keys)
     )
     closed_latest = df_tgt.filter(
-        col(columns.latest_record_flag) & ~_is_active(config)
+        col(columns.latest_record_flag) & ~is_active(config)
     ).join(inserted_keys, on=config.business_keys, how="left_semi")
     if config.date_column not in closed_latest.columns:
         closed_latest = closed_latest.withColumn(
@@ -639,3 +648,25 @@ def clear_previous_latest_flags(
         columns.latest_record_flag, f.lit(False)
     ).withColumn(UPSERT_FLAG_COLUMN, f.lit("U"))
     return changes.unionByName(updates.select(*cols(changes.columns)))
+
+
+def build_changes(
+    df: DataFrame,
+    df_tgt: DataFrame | None,
+    config: SCD2Config,
+    source_columns: list[str],
+) -> DataFrame:
+    """Turn dated rows marked with `COL_DELETED` into merge operations.
+
+    A row with `COL_DELETED` set closes the version before it and is not output.
+    """
+    window = Window.partitionBy(*cols(config.business_keys)).orderBy(
+        col(config.date_column)
+    )
+    df = apply_hash_columns(df, config, source_columns)
+    df = filter_for_changes(df, config, window)
+    df = add_support_columns(df, config)
+    changes = finalize_output(df, config)
+    if df_tgt is not None and config.enable_latest_record_flag:
+        changes = clear_previous_latest_flags(changes, df_tgt, config)
+    return changes
