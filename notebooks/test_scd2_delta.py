@@ -50,11 +50,14 @@ globals()["dbutils"].library.restartPython()
 # COMMAND ----------
 
 import logging
+
+# A plain import: Databricks forgets the __future__ import when Python restarts, so
+# annotations are evaluated in the cells below.
+from collections.abc import Callable  # noqa: TCH003
 from contextlib import contextmanager
 from datetime import datetime
 from functools import partial
 from importlib.metadata import version
-from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from loadx import (
@@ -69,9 +72,6 @@ from loadx import (
 )
 from loadx.exceptions import DataValidationError
 from loadx.utils.delta import quote_table
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 logger = logging.getLogger("loadx.integration")
 spark = globals()["spark"]
