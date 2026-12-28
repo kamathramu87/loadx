@@ -5,6 +5,7 @@ A PySpark library for loading dimension and lookup tables:
 - **SCD2** (`SCD2Loader`) keeps the full history of every change.
 - **SCD1** (`SCD1Loader`) updates rows in place and keeps no history.
 - **Overwrite** (`OverwriteLoader`) replaces a whole table or part of it.
+- **Change feed** (`CDCLoader`) applies insert, update and delete records, with or without history.
 
 SCD2 history uses valid_from/valid_until date ranges, SHA-256 hash-based change detection, and active/delete flags.
 
@@ -362,6 +363,109 @@ Both loaders need a Delta-enabled Spark session and an existing schema. An exist
 table must have the same column names as the source, in any order; schema evolution is
 not performed.
 
+## Apply a change feed (CDC)
+
+Use `CDCLoader` when the source is not a table of rows but a list of what happened to
+them: one insert, update or delete record at a time, as written by tools such as
+Debezium or AWS DMS, or by Delta change data feed.
+
+```python
+from loadx import CDCLoader
+
+cdc = CDCLoader(spark_session=spark)
+
+df_changes = spark.createDataFrame(
+    [
+        ("I", 1, "Alice", "Engineering", "2024-01-01 09:00:00", 101),
+        ("I", 2, "Bob", "Sales", "2024-01-01 09:00:00", 102),
+        ("U", 1, "Alice", "Marketing", "2024-01-02 14:30:00", 103),
+        ("D", 2, None, None, "2024-01-03 08:15:00", 104),
+    ],
+    ["op", "employee_id", "name", "department", "changed_at", "log_position"],
+)
+
+# Current rows only: Alice in Marketing. Bob is removed.
+cdc.load_scd1(
+    df_changes,
+    "catalog.schema.employee",
+    business_keys="employee_id",
+    sequence_columns=["changed_at", "log_position"],
+)
+
+# Every version: Alice has two, and Bob's is closed with delete_flag = true.
+cdc.load_scd2(
+    df_changes,
+    "catalog.schema.dim_employee",
+    business_keys="employee_id",
+    sequence_columns=["changed_at", "log_position"],
+)
+```
+
+`sequence_columns` orders the changes of each key, so a batch can hold many changes per
+key in any row order. Add a second column, such as a log position, if two changes can
+have the same time. For `load_scd2()`, the first column must be the time of the change
+and becomes `valid_from`.
+
+Repeating a batch changes nothing, and an empty batch is allowed. Run one load at a time
+per table.
+
+**What the records need**
+
+- Insert and update records must hold the **complete new row**. Records with only the
+  changed columns would write nulls into the others.
+- Flat columns. For nested records such as Debezium's, select the key, the fields of
+  `after` and the operation first, and take the key from `before` for deletes. Remove the
+  empty message that Debezium sends to Kafka after each delete.
+- The operation in `op`, or the column named by `operation_column`. `I`/`U`/`D`,
+  `c`/`r`/`u`/`d`, `insert`/`update`/`delete` and Delta's `_change_type` values work
+  as they are. Any other value raises `DataValidationError`. Describe other codes with
+  `CDCOperations`, for example for SQL Server:
+
+```python
+from loadx import CDCOperations
+
+# 1 delete, 2 insert, 3 row before the update, 4 row after the update
+sql_server = CDCOperations(upsert=("2", "4"), delete=("1",), ignore=("3",))
+```
+
+**Late changes**
+
+| | `load_scd1()` | `load_scd2()` |
+|---|---|---|
+| Older than what the table holds for that key | Skipped | Skipped, and not added to the history |
+| Older than a delete from an earlier batch | **Adds the row again**, because nothing is kept for deleted keys. Load batches in order. | Skipped |
+| Different change with the same sequence as the stored row | `DataValidationError` | `DataValidationError` if the time is the same. Load all changes of a key at one time in one batch. |
+
+**Start from an existing table.** `load_scd2()` can continue a table created by
+`SCD2Loader.load()` with full snapshots. Rename the time column to the table's snapshot
+date column and pass it first in `sequence_columns`. Changes up to the last snapshot date
+are skipped. `load_scd1()` needs the sequence columns in the table. If they are missing,
+add them with `ALTER TABLE ... ADD COLUMNS`; rows without a value count as older than any
+change.
+
+**Streaming.** Call the loader in `foreachBatch`, with the session of the batch:
+
+```python
+def apply_changes(batch, batch_id):
+    CDCLoader(batch.sparkSession).load_scd1(
+        batch,
+        "catalog.schema.employee",
+        business_keys="employee_id",
+        sequence_columns=["_commit_timestamp", "_commit_version"],
+        operation_column="_change_type",
+    )
+
+
+(
+    spark.readStream.option("readChangeFeed", "true")
+    .table("catalog.schema.employee_source")
+    .writeStream.foreachBatch(apply_changes)
+    .option("checkpointLocation", "/Volumes/catalog/schema/checkpoints/employee")
+    .trigger(availableNow=True)
+    .start()
+)
+```
+
 ## API Reference
 
 ### `SCD2Loader(spark_session=None)`
@@ -403,6 +507,21 @@ Takes the options of `slowly_changing_dimension()`, with a table name instead of
 | `df_src` | `DataFrame` | — | Rows to write |
 | `target_table` | `str` | — | Unquoted `table`, `schema.table` or `catalog.schema.table` |
 | `replace_where` | `str` or `None` | `None` | SQL condition choosing the rows to replace. Replaces the whole table when omitted |
+
+### `CDCLoader.load_scd1(...)` and `CDCLoader.load_scd2(...)`
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `df_changes` | `DataFrame` | — | Change records |
+| `target_table` | `str` | — | Unquoted `table`, `schema.table` or `catalog.schema.table` |
+| `business_keys` | `list[str]` or `str` | — | Columns that uniquely identify a row |
+| `sequence_columns` | `list[str]` or `str` | — | Columns that order the changes of a key, most significant first. For `load_scd2()`, the first is the time of the change |
+| `operation_column` | `str` | `"op"` | Column that says what each record does |
+| `operations` | `CDCOperations` or `None` | `None` | Meaning of the operation values. The default covers common tools |
+| `non_copy_fields` | `list[str]` or `None` | `None` | Source columns to leave out of the table |
+
+`load_scd2()` also takes `ignore_columns`, `open_end_date`, `scd_columns` and
+`enable_latest_record_flag`, which work as in `SCD2Loader.load()`.
 
 ### `slowly_changing_dimension(...)`
 
@@ -499,6 +618,8 @@ cause and run the load again.
 | `have conflicting rows with different values` | One key has several different rows for the same snapshot date. | Keep one row per key and date, or add the column that tells the rows apart to `business_keys`. |
 | `Source has different rows for the same business key` | `SCD1Loader` found several different rows for one key. | Pass only the latest row for each key. |
 | `have a null value in business keys or date_column` | A key or date is empty. | Fix or filter out those rows. |
+| `Different changes have the same business key and sequence` | `CDCLoader` cannot tell which of two changes came last. | Add a column to `sequence_columns` that orders them, such as a log position. |
+| `Changes differ from the stored ...` with the same sequence or time | A change arrived in a later batch than another one with the same sequence. | Load all changes that share a sequence value in one batch. |
 | `Target has more than one active record for business key(s)` | The table was changed outside loadx, two loads ran at once, or the key was changed. | Close the extra versions, use the original `business_keys`, and run one load at a time per table. |
 
 ### Columns and options
@@ -513,7 +634,8 @@ cause and run the load again.
 | `Unknown scd_columns keys: [...]` | A key in the `scd_columns` dict is misspelled. | Use one of the valid keys listed in the message. |
 | `Map columns cannot be compared for changes: [...]` | Spark cannot compare maps or remove duplicate rows that contain them. | Convert the column, for example with `f.to_json("tags")`, or for SCD2 list it in `non_copy_fields` to leave it out. |
 | `Target has rows with active_flag = true whose valid_until differs from open_end_date` | `open_end_date` or the Spark session time zone differs from earlier loads. | Use the values the table was written with. |
-| `Source and target columns differ` | `SCD1Loader` or `OverwriteLoader` got different columns from the table's. | Make the column names match. The order does not matter. |
+| `Unknown values in operation column` | The change feed uses codes loadx does not know. | Describe them with `CDCOperations`. |
+| `Source and target columns differ` | `SCD1Loader`, `OverwriteLoader` or `CDCLoader.load_scd1()` got different columns from the table's. | Make the column names match. The order does not matter. |
 | `Source has rows that do not match replace_where` | Some source rows are outside the slice being replaced. | Filter the source with the same condition. |
 
 ### Spark and tables

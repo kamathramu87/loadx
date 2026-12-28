@@ -5,6 +5,7 @@ A PySpark library for loading dimension and lookup tables:
 - **SCD2** (`SCD2Loader`) keeps the full history of every change.
 - **SCD1** (`SCD1Loader`) updates rows in place and keeps no history.
 - **Overwrite** (`OverwriteLoader`) replaces a whole table or part of it.
+- **Change feed** (`CDCLoader`) applies insert, update and delete records, with or without history.
 
 SCD2 history uses valid_from/valid_until date ranges, SHA-256 hash-based change detection, and active/delete flags.
 
@@ -301,6 +302,53 @@ raises `EmptyDataExceptionError` instead of clearing the table.
 Both loaders need a Delta-enabled Spark session and an existing schema. An existing
 table must have the same column names as the source, in any order; schema evolution is
 not performed.
+
+## Apply a change feed (CDC)
+
+Use `CDCLoader` when the source is not a table of rows but a list of what happened to
+them: one insert, update or delete record at a time, as written by tools such as
+Debezium or AWS DMS, or by Delta change data feed.
+
+```python
+from loadx import CDCLoader
+
+cdc = CDCLoader(spark_session=spark)
+
+df_changes = spark.createDataFrame(
+    [
+        ("I", 1, "Alice", "Engineering", "2024-01-01 09:00:00", 101),
+        ("I", 2, "Bob", "Sales", "2024-01-01 09:00:00", 102),
+        ("U", 1, "Alice", "Marketing", "2024-01-02 14:30:00", 103),
+        ("D", 2, None, None, "2024-01-03 08:15:00", 104),
+    ],
+    ["op", "employee_id", "name", "department", "changed_at", "log_position"],
+)
+
+# Current rows only: Alice in Marketing. Bob is removed.
+cdc.load_scd1(
+    df_changes,
+    "catalog.schema.employee",
+    business_keys="employee_id",
+    sequence_columns=["changed_at", "log_position"],
+)
+
+# Every version: Alice has two, and Bob's is closed with delete_flag = true.
+cdc.load_scd2(
+    df_changes,
+    "catalog.schema.dim_employee",
+    business_keys="employee_id",
+    sequence_columns=["changed_at", "log_position"],
+)
+```
+
+`sequence_columns` orders the changes of each key, so a batch can hold many changes per
+key in any row order. Add a second column, such as a log position, if two changes can
+have the same time. For `load_scd2()`, the first column must be the time of the change
+and becomes `valid_from`.
+
+Repeating a batch changes nothing. Insert and update records must hold the complete new
+row. See [change feeds](docs/index.md#apply-a-change-feed-cdc) for operation codes, late
+changes, streaming and continuing an existing table.
 
 ## Documentation
 

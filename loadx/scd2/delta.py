@@ -5,10 +5,13 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from loadx.exceptions import DataValidationError
+from loadx.scd2.config import UPSERT_FLAG_COLUMN
 from loadx.utils.delta import quote_identifier, quote_table
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
+
+    from loadx.scd2.config import SCD2Config
 
 
 # Table property holding the latest loaded snapshot date, in epoch microseconds.
@@ -28,6 +31,36 @@ def record_last_snapshot(spark: SparkSession, target_table: str, micros: int) ->
         f"ALTER TABLE {quote_table(target_table)} "
         f"SET TBLPROPERTIES ('{LAST_SNAPSHOT_PROPERTY}' = '{micros}')"
     ).collect()
+
+
+def persist_changes(
+    spark: SparkSession,
+    changes: DataFrame,
+    target_table: str,
+    target: DataFrame | None,
+    config: SCD2Config,
+) -> None:
+    """Create the table from the first changes, or merge them into an existing one."""
+    if target is None:
+        # Spark Connect runtimes may reject the "errorifexists" alias.
+        changes.drop(UPSERT_FLAG_COLUMN).write.format("delta").mode(
+            "error"
+        ).saveAsTable(quote_table(target_table))
+        return
+    optional = {UPSERT_FLAG_COLUMN, config.date_column}
+    missing = set(changes.columns) - set(target.columns) - optional
+    if missing:
+        raise DataValidationError(
+            f"Target is missing SCD2 output columns: {sorted(missing)}"
+        )
+    merge_changes(
+        spark,
+        changes,
+        target_table,
+        config.business_keys,
+        config.scd_columns.valid_from,
+        target.columns,
+    )
 
 
 def merge_changes(

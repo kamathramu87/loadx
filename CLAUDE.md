@@ -35,7 +35,7 @@ make docs-test
 
 ## Architecture
 
-This is a **PySpark library** for loading dimension tables. `SCD1Loader.load()` upserts without history and `OverwriteLoader.load()` replaces a table or a slice of it; both only write to Delta tables. The rest of this file covers the main strategy, Slowly Changing Dimension Type 2 (SCD2), which tracks historical changes to dimensional data using valid_from/valid_until date ranges, hash-based change detection, and active/delete flags.
+This is a **PySpark library** for loading dimension tables. `SCD1Loader.load()` upserts without history and `OverwriteLoader.load()` replaces a table or a slice of it. `CDCLoader.load_scd1()` and `load_scd2()` apply insert, update and delete records from a change feed. All of these only write to Delta tables. The rest of this file covers the main strategy, Slowly Changing Dimension Type 2 (SCD2), which tracks historical changes to dimensional data using valid_from/valid_until date ranges, hash-based change detection, and active/delete flags.
 
 SCD2 has two public entry points on `SCD2Loader`:
 
@@ -46,7 +46,7 @@ SCD2 has two public entry points on `SCD2Loader`:
 
 ```
 loadx/
-├── __init__.py              # exports SCD1Loader, SCD2Loader, OverwriteLoader, SCD2ColumnNames, SourceType, generate_scd2_sql, SCD2Sql
+├── __init__.py              # exports CDCLoader, CDCOperations, SCD1Loader, SCD2Loader, OverwriteLoader, SCD2ColumnNames, SourceType, generate_scd2_sql, SCD2Sql
 ├── exceptions.py            # Custom exception hierarchy
 ├── scd2/                    # SCD2 (history) strategy
 │   ├── __init__.py          # exports SCD2Loader
@@ -61,6 +61,11 @@ loadx/
 │   └── transforms.py        # Source and target validation
 ├── overwrite/               # Overwrite strategy
 │   └── loader.py            # Public API: OverwriteLoader (whole table or replace_where)
+├── cdc/                     # Change feed strategy
+│   ├── loader.py            # Public API: CDCLoader.load_scd1() and load_scd2()
+│   ├── config.py            # CDCOperations (operation codes), CDCFeed (column roles)
+│   ├── delta.py             # Delta MERGE that updates, inserts and deletes current rows
+│   └── transforms.py        # Record validation, ordering, comparison with target history
 └── utils/
     ├── delta.py             # Identifier quoting and column checks shared by strategies
     ├── spark_factory.py     # SparkSession factory
@@ -84,16 +89,18 @@ SCD2Loader.slowly_changing_dimension()
       → transforms.validate_target()          # Target columns, one active row per key (if target)
       → transforms.handle_incremental_load()  # Merge active target rows (if target)
       → transforms.process_deletions()        # Handle records deleted between snapshots
-      → transforms.apply_hash_columns()       # SHA-256 hashes for change detection
-      → transforms.filter_for_changes()       # Window-based lag comparison
-      → transforms.add_support_columns()      # valid_from, valid_until, active_flag
-      → transforms.finalize_output()          # Keep new/changed rows, select final columns
-      → transforms.clear_previous_latest_flags()  # Reappearing keys (if target and latest flag enabled)
+      → transforms.build_changes()
+          → transforms.apply_hash_columns()       # SHA-256 hashes for change detection
+          → transforms.filter_for_changes()       # Window-based lag comparison
+          → transforms.add_support_columns()      # valid_from, valid_until, active_flag
+          → transforms.finalize_output()          # Keep new/changed rows, select final columns
+          → transforms.clear_previous_latest_flags()  # Reappearing keys (if target and latest flag enabled)
 
 SCD2Loader.load()
   → SCD2Loader._process()             # Same pipeline, reading the existing table as target
-  → create the Delta table            # If missing; upsert_flag is dropped
-  → delta.merge_changes()             # Otherwise MERGE on business keys + valid_from
+  → delta.persist_changes()
+      → create the Delta table        # If missing; upsert_flag is dropped
+      → delta.merge_changes()         # Otherwise MERGE on business keys + valid_from
   → delta.record_last_snapshot()      # Table property used to reject late snapshots
 ```
 
@@ -107,6 +114,7 @@ SCD2Loader.load()
 - **`OPEN_END_DATE`** = `9999-12-31` marks currently active records. `open_end_date=None` is also supported, so comparisons against it must be null-safe. Use `transforms.open_end_timestamp()` rather than `f.lit(open_end_date)`, which depends on the Python process time zone.
 - **`source_type`**: `full` detects deletions between snapshots; `incremental` skips that and omits `delete_flag` from the output.
 - **Delta loads**: No schema evolution. The latest snapshot date is stored in the table property `loadx.last_snapshot_micros`, because a load without changes leaves no other trace of its date. Writers to one dimension must be serialized because the transformation reads the target before the atomic merge.
+- **Change feeds**: `CDCLoader.load_scd2()` marks delete records with `COL_DELETED` and reuses `transforms.build_changes()`, so its tables match full-snapshot loads. Each change is compared with the history of its own key, not a table-wide date, because keys may arrive out of order. `load_scd1()` stores the sequence columns for that comparison and keeps nothing for deleted keys.
 - **Generated SQL**: `sql.py` restates the pipeline in SQL, so a change to `transforms.py` semantics needs the same change there. `tests/test_scd2_sql.py` compares its tables with `load()`.
 - **Python 3.11 is the minimum** and CI tests it alongside 3.13, so avoid syntax and stdlib features added after 3.11.
 

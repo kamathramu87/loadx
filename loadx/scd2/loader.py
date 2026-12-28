@@ -4,9 +4,7 @@ import logging
 from typing import TYPE_CHECKING
 
 import pyspark.sql.functions as f
-from pyspark.sql.window import Window
 
-from loadx.exceptions import DataValidationError
 from loadx.scd2 import transforms as t
 from loadx.scd2.config import (
     COL_DELETED,
@@ -16,7 +14,7 @@ from loadx.scd2.config import (
     SourceType,
 )
 from loadx.scd2.delta import (
-    merge_changes,
+    persist_changes,
     read_last_snapshot,
     record_last_snapshot,
 )
@@ -183,32 +181,7 @@ class SCD2Loader:
             read_last_snapshot(self.spark, target_table) if target is not None else None
         )
         changes, latest_snapshot = self._process(df_src, target, config, last_snapshot)
-        if target is None:
-            # Spark Connect runtimes may reject the "errorifexists" alias.
-            changes.drop("upsert_flag").write.format("delta").mode("error").saveAsTable(
-                table
-            )
-        else:
-            missing = (
-                set(changes.columns)
-                - set(target.columns)
-                - {
-                    "upsert_flag",
-                    config.date_column,
-                }
-            )
-            if missing:
-                raise DataValidationError(
-                    f"Target is missing SCD2 output columns: {sorted(missing)}"
-                )
-            merge_changes(
-                self.spark,
-                changes,
-                target_table,
-                config.business_keys,
-                config.scd_columns.valid_from,
-                target.columns,
-            )
+        persist_changes(self.spark, changes, target_table, target, config)
         # Recorded after the data: if this fails, repeating the load is harmless.
         if latest_snapshot != last_snapshot:
             record_last_snapshot(self.spark, target_table, latest_snapshot)
@@ -239,22 +212,15 @@ class SCD2Loader:
                 df, df_tgt, config, latest_snapshot, last_loaded_snapshot
             )
 
-        window = Window.partitionBy(*t.cols(config.business_keys)).orderBy(
-            t.col(config.date_column)
-        )
-
         df = df.distinct()
         df = (
             t.process_deletions(df, config)
             if config.source_type == "full"
             else df.withColumn(COL_DELETED, f.lit(False))
         )
-        df = t.apply_hash_columns(df, config, source_columns)
-        df = t.filter_for_changes(df, config, window)
-        df = t.add_support_columns(df, config)
-        changes = t.finalize_output(df, config)
-        if has_target and df_tgt is not None and config.enable_latest_record_flag:
-            changes = t.clear_previous_latest_flags(changes, df_tgt, config)
+        changes = t.build_changes(
+            df, df_tgt if has_target else None, config, source_columns
+        )
         return changes, latest_snapshot
 
     @staticmethod
