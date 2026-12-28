@@ -89,7 +89,7 @@ class TestSCD2Load:
         expected_data_null_end_date,
     ):
         scd = SCD2Loader()
-        output_df = scd.slowly_changing_dimension(
+        output_df = scd.transform(
             df_src=data_day1.union(data_day2),
             date_column=date_attribute,
             business_keys=primary_key,
@@ -110,7 +110,7 @@ class TestSCD2Load:
         expected_data_open_end_date,
     ):
         scd = SCD2Loader()
-        output_df = scd.slowly_changing_dimension(
+        output_df = scd.transform(
             df_src=data_day1.union(data_day2),
             date_column=date_attribute,
             business_keys=primary_key,
@@ -132,7 +132,7 @@ class TestSCD2Load:
         expected_data_catchup_one_day,
     ):
         scd = SCD2Loader()
-        output_df = scd.slowly_changing_dimension(
+        output_df = scd.transform(
             df_src=data_day1.union(data_day2).union(data_day3),
             df_tgt=expected_data_open_end_date,
             date_column=date_attribute,
@@ -147,7 +147,7 @@ class TestSCD2Load:
     def test_no_data_exception(self, data_day1, primary_key, date_attribute):
         scd = SCD2Loader()
         with pytest.raises(EmptyDataExceptionError) as msg:
-            scd.slowly_changing_dimension(
+            scd.transform(
                 df_src=data_day1.filter("1=0"),
                 date_column=date_attribute,
                 business_keys=primary_key,
@@ -163,7 +163,7 @@ class TestSCD2Load:
     ):
         scd = SCD2Loader()
         with pytest.raises(OldDataExceptionError) as msg:
-            scd.slowly_changing_dimension(
+            scd.transform(
                 df_src=data_day1,
                 df_tgt=expected_data_open_end_date,
                 date_column=date_attribute,
@@ -208,7 +208,7 @@ class TestSCD2Load:
         df_src = spark_session.createDataFrame(data)
 
         scd = SCD2Loader()
-        output_df = scd.slowly_changing_dimension(
+        output_df = scd.transform(
             df_src=df_src,
             business_keys=["region", "product"],
             date_column="snapshot_date",
@@ -266,7 +266,7 @@ class TestSCD2IncrementalSourceType:
             ]
         )
 
-        output = SCD2Loader().slowly_changing_dimension(
+        output = SCD2Loader().transform(
             df_src=day1.union(day2),
             business_keys="employee_id",
             source_type=SourceType.INCREMENTAL,
@@ -343,10 +343,10 @@ class TestSCD2IncrementalSourceType:
         )
 
         scd = SCD2Loader()
-        target = scd.slowly_changing_dimension(
+        target = scd.transform(
             df_src=day1, business_keys="employee_id", source_type=SourceType.INCREMENTAL
         )
-        output = scd.slowly_changing_dimension(
+        output = scd.transform(
             df_src=day1.union(day2),
             df_tgt=target,
             business_keys="employee_id",
@@ -403,25 +403,21 @@ class TestInputValidation:
 
     def test_invalid_source_type(self, scd, day1):
         with pytest.raises(ConfigurationError, match="source_type"):
-            scd.slowly_changing_dimension(
-                df_src=day1, business_keys="id", source_type="typo"
-            )
+            scd.transform(df_src=day1, business_keys="id", source_type="typo")
 
     def test_source_column_uses_internal_name(self, scd, day1):
         df = day1.withColumn("deleted", day1.city)
         with pytest.raises(DataValidationError, match=r"reserved.*\['deleted'\]"):
-            scd.slowly_changing_dimension(df_src=df, business_keys="id")
+            scd.transform(df_src=df, business_keys="id")
 
     def test_source_column_uses_output_name(self, scd, day1):
         df = day1.withColumn("row_hash", day1.city)
         with pytest.raises(DataValidationError, match=r"\['row_hash'\]"):
-            scd.slowly_changing_dimension(df_src=df, business_keys="id")
+            scd.transform(df_src=df, business_keys="id")
 
     def test_reserved_source_column_allowed_when_not_copied(self, scd, day1):
         df = day1.withColumn("deleted", day1.city)
-        out = scd.slowly_changing_dimension(
-            df_src=df, business_keys="id", non_copy_fields=["deleted"]
-        )
+        out = scd.transform(df_src=df, business_keys="id", non_copy_fields=["deleted"])
         assert out.count() == 2
 
     @pytest.mark.parametrize("param", ["ignore_columns", "non_copy_fields"])
@@ -429,28 +425,26 @@ class TestInputValidation:
         with pytest.raises(
             DataValidationError, match=rf"{param} not found.*'updated_ad'"
         ):
-            scd.slowly_changing_dimension(
-                df_src=day1, business_keys="id", **{param: ["updated_ad"]}
-            )
+            scd.transform(df_src=day1, business_keys="id", **{param: ["updated_ad"]})
 
     def test_null_business_key(self, scd, day1, spark_session):
         df = day1.union(
             spark_session.createDataFrame([(None, "Z", datetime(2024, 1, 1))], SCHEMA)
         )
         with pytest.raises(DataValidationError, match="1 source row.*null"):
-            scd.slowly_changing_dimension(df_src=df, business_keys="id")
+            scd.transform(df_src=df, business_keys="id")
 
     def test_null_snapshot_date(self, scd, day1, spark_session):
         df = day1.union(spark_session.createDataFrame([(3, "Z", None)], SCHEMA))
         with pytest.raises(DataValidationError, match="null"):
-            scd.slowly_changing_dimension(df_src=df, business_keys="id")
+            scd.transform(df_src=df, business_keys="id")
 
     def test_conflicting_rows_same_key_and_date(self, scd, day1, spark_session):
         df = day1.union(
             spark_session.createDataFrame([(1, "Q", datetime(2024, 1, 1))], SCHEMA)
         )
         with pytest.raises(DataValidationError, match=r"1 business key.*'id': 1"):
-            scd.slowly_changing_dimension(df_src=df, business_keys="id")
+            scd.transform(df_src=df, business_keys="id")
 
     def test_rows_differing_only_in_non_copy_fields_are_not_conflicts(self, scd, day1):
         import pyspark.sql.functions as f
@@ -458,36 +452,28 @@ class TestInputValidation:
         df = day1.withColumn("batch", f.lit(1)).union(
             day1.withColumn("batch", f.lit(2))
         )
-        out = scd.slowly_changing_dimension(
-            df_src=df, business_keys="id", non_copy_fields=["batch"]
-        )
+        out = scd.transform(df_src=df, business_keys="id", non_copy_fields=["batch"])
         assert out.count() == 2
 
     def test_exact_duplicate_rows_are_allowed(self, scd, day1):
-        out = scd.slowly_changing_dimension(df_src=day1.union(day1), business_keys="id")
+        out = scd.transform(df_src=day1.union(day1), business_keys="id")
         assert sorted((r.id, r.city) for r in out.collect()) == [(1, "A"), (2, "B")]
 
     def test_target_missing_columns(self, scd, day1, spark_session):
-        target = scd.slowly_changing_dimension(df_src=day1, business_keys="id").drop(
-            "city"
-        )
+        target = scd.transform(df_src=day1, business_keys="id").drop("city")
         day2 = spark_session.createDataFrame([(1, "A", datetime(2024, 1, 2))], SCHEMA)
         with pytest.raises(
             DataValidationError,
             match=r"Target DataFrame is missing columns: \['city'\]",
         ):
-            scd.slowly_changing_dimension(
-                df_src=day2, df_tgt=target, business_keys="id"
-            )
+            scd.transform(df_src=day2, df_tgt=target, business_keys="id")
 
     def test_target_with_multiple_active_rows_per_key(self, scd, day1, spark_session):
-        target = scd.slowly_changing_dimension(df_src=day1, business_keys="id")
+        target = scd.transform(df_src=day1, business_keys="id")
         target = target.union(target)
         day2 = spark_session.createDataFrame([(1, "A", datetime(2024, 1, 2))], SCHEMA)
         with pytest.raises(DataValidationError, match="more than one active record"):
-            scd.slowly_changing_dimension(
-                df_src=day2, df_tgt=target, business_keys="id"
-            )
+            scd.transform(df_src=day2, df_tgt=target, business_keys="id")
 
 
 class TestFullHistoryTarget:
@@ -499,16 +485,14 @@ class TestFullHistoryTarget:
         snapshots = spark_session.createDataFrame(
             [(1, "A", datetime(2024, 1, 1)), (1, "B", datetime(2024, 1, 2))], SCHEMA
         )
-        return scd.slowly_changing_dimension(df_src=snapshots, business_keys="id").drop(
-            "upsert_flag"
-        )
+        return scd.transform(df_src=snapshots, business_keys="id").drop("upsert_flag")
 
     def test_history_has_closed_and_active_rows(self, history):
         assert sorted(r.active_flag for r in history.collect()) == [False, True]
 
     def test_unchanged_record_produces_no_operations(self, spark_session, history):
         day3 = spark_session.createDataFrame([(1, "B", datetime(2024, 1, 3))], SCHEMA)
-        out = SCD2Loader(spark_session).slowly_changing_dimension(
+        out = SCD2Loader(spark_session).transform(
             df_src=day3, df_tgt=history, business_keys="id"
         )
         assert out.collect() == []
@@ -517,7 +501,7 @@ class TestFullHistoryTarget:
         self, spark_session, history
     ):
         day3 = spark_session.createDataFrame([(1, "C", datetime(2024, 1, 3))], SCHEMA)
-        out = SCD2Loader(spark_session).slowly_changing_dimension(
+        out = SCD2Loader(spark_session).transform(
             df_src=day3, df_tgt=history, business_keys="id"
         )
         rows = sorted(
@@ -594,11 +578,11 @@ class TestSuccessiveIncrementalLoads:
     @pytest.fixture
     def incremental_target(self, spark_session, snapshots, open_end):
         scd = SCD2Loader(spark_session)
-        target = scd.slowly_changing_dimension(
+        target = scd.transform(
             df_src=snapshots[0], business_keys="id", open_end_date=open_end
         ).drop("upsert_flag")
         for snapshot in snapshots[1:]:
-            changes = scd.slowly_changing_dimension(
+            changes = scd.transform(
                 df_src=snapshot,
                 df_tgt=target,
                 business_keys="id",
@@ -618,7 +602,7 @@ class TestSuccessiveIncrementalLoads:
         all_snapshots = snapshots[0]
         for snapshot in snapshots[1:]:
             all_snapshots = all_snapshots.union(snapshot)
-        recomputed = SCD2Loader(spark_session).slowly_changing_dimension(
+        recomputed = SCD2Loader(spark_session).transform(
             df_src=all_snapshots, business_keys="id", open_end_date=open_end
         )
 
@@ -663,12 +647,12 @@ class TestNullOpenEndDate:
         day2 = spark_session.createDataFrame(
             [(1, "A2", datetime(2024, 1, 2)), (2, "B", datetime(2024, 1, 2))], SCHEMA
         )
-        target = scd.slowly_changing_dimension(
+        target = scd.transform(
             df_src=day1, business_keys="id", open_end_date=None
         ).drop("upsert_flag")
         assert {r.valid_until for r in target.collect()} == {None}
 
-        out = scd.slowly_changing_dimension(
+        out = scd.transform(
             df_src=day2, df_tgt=target, business_keys="id", open_end_date=None
         )
 
@@ -692,11 +676,11 @@ class TestNullOpenEndDate:
         scd = SCD2Loader(spark_session)
         day1 = spark_session.createDataFrame([(1, "A", datetime(2024, 1, 1))], SCHEMA)
         day2 = spark_session.createDataFrame([(1, "A", datetime(2024, 1, 2))], SCHEMA)
-        target = scd.slowly_changing_dimension(
+        target = scd.transform(
             df_src=day1, business_keys="id", open_end_date=None
         ).drop("upsert_flag")
 
-        out = scd.slowly_changing_dimension(
+        out = scd.transform(
             df_src=day2, df_tgt=target, business_keys="id", open_end_date=None
         )
 

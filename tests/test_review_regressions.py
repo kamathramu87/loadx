@@ -44,7 +44,7 @@ def test_hash_preserves_boundaries_and_null_positions(spark, before, after):
         [(1, *before, datetime(2024, 1, 1)), (1, *after, datetime(2024, 1, 2))],
         "id long, a string, b string, snapshot_date timestamp",
     )
-    result = SCD2Loader(spark).slowly_changing_dimension(source, "id")
+    result = SCD2Loader(spark).transform(source, "id")
     rows = result.orderBy("valid_from").collect()
     assert len(rows) == 2
     assert (rows[0].a, rows[0].b) == before
@@ -59,10 +59,8 @@ def test_hash_is_stable_across_column_order_and_ignores_keys(spark):
         "id long, a string, b string, snapshot_date timestamp",
     )
     loader = SCD2Loader(spark)
-    first = loader.slowly_changing_dimension(source, "id")
-    reordered = loader.slowly_changing_dimension(
-        source.select(*reversed(source.columns)), "id"
-    )
+    first = loader.transform(source, "id")
+    reordered = loader.transform(source.select(*reversed(source.columns)), "id")
     assert {r.row_hash for r in first.collect()} == {
         r.row_hash for r in reordered.collect()
     }
@@ -75,11 +73,9 @@ def test_existing_hashes_do_not_trigger_spurious_changes(spark):
         "id long, city string, snapshot_date timestamp",
     )
     loader = SCD2Loader(spark)
-    target = loader.slowly_changing_dimension(source, "id").withColumn(
-        "row_hash", f.lit("legacy-hash")
-    )
+    target = loader.transform(source, "id").withColumn("row_hash", f.lit("legacy-hash"))
     next_day = source.withColumn("snapshot_date", f.lit(datetime(2024, 1, 2)))
-    result = loader.slowly_changing_dimension(next_day, "id", df_tgt=target)
+    result = loader.transform(next_day, "id", df_tgt=target)
     assert result.collect() == []
 
 
@@ -91,7 +87,7 @@ def test_hash_preserves_timestamp_microseconds(spark):
         ],
         "id long, event_time timestamp, snapshot_date timestamp",
     )
-    rows = SCD2Loader(spark).slowly_changing_dimension(source, "id").collect()
+    rows = SCD2Loader(spark).transform(source, "id").collect()
     assert len(rows) == 2
     assert rows[0].row_hash != rows[1].row_hash
 
@@ -102,11 +98,8 @@ def test_ignored_columns_and_key_only_sources(spark):
         "id long, audit string, snapshot_date timestamp",
     )
     loader = SCD2Loader(spark)
-    assert (
-        loader.slowly_changing_dimension(source, "id", ignore_columns=["audit"]).count()
-        == 1
-    )
-    assert loader.slowly_changing_dimension(source.drop("audit"), "id").count() == 1
+    assert loader.transform(source, "id", ignore_columns=["audit"]).count() == 1
+    assert loader.transform(source.drop("audit"), "id").count() == 1
 
 
 @pytest.mark.parametrize(
@@ -118,24 +111,18 @@ def test_validation_aliases_do_not_shadow_business_keys(spark, key):
         [(1, "A", datetime(2024, 1, 1))],
         f"{key} long, city string, snapshot_date timestamp",
     )
-    target = loader.slowly_changing_dimension(source, key).localCheckpoint(eager=True)
+    target = loader.transform(source, key).localCheckpoint(eager=True)
     next_day = source.withColumn(
         "snapshot_date", f.lit(datetime(2024, 1, 2))
     ).withColumn("city", f.lit("B"))
-    result = loader.slowly_changing_dimension(next_day, key, df_tgt=target)
+    result = loader.transform(next_day, key, df_tgt=target)
     assert sorted(r.upsert_flag for r in result.collect()) == ["I", "U"]
     with pytest.raises(DataValidationError, match="more than one active"):
-        loader.slowly_changing_dimension(
-            next_day, key, df_tgt=target.unionByName(target)
-        )
+        loader.transform(next_day, key, df_tgt=target.unionByName(target))
     with pytest.raises(DataValidationError, match="null"):
-        loader.slowly_changing_dimension(
-            source.withColumn(key, f.lit(None).cast("long")), key
-        )
+        loader.transform(source.withColumn(key, f.lit(None).cast("long")), key)
     with pytest.raises(DataValidationError, match="conflicting rows"):
-        loader.slowly_changing_dimension(
-            source.unionByName(source.withColumn("city", f.lit("B"))), key
-        )
+        loader.transform(source.unionByName(source.withColumn("city", f.lit("B"))), key)
     target.unpersist()
 
 
@@ -157,15 +144,13 @@ def test_renamed_outputs_preserve_same_named_source_columns(spark, field):
         [(1, "A", datetime(2024, 1, 1))],
         f"id long, {field} string, snapshot_date timestamp",
     )
-    target = loader.slowly_changing_dimension(
-        source, "id", scd_columns=names
-    ).localCheckpoint(eager=True)
+    target = loader.transform(source, "id", scd_columns=names).localCheckpoint(
+        eager=True
+    )
     next_day = source.withColumn(
         "snapshot_date", f.lit(datetime(2024, 1, 2))
     ).withColumn(field, f.lit("B"))
-    result = loader.slowly_changing_dimension(
-        next_day, "id", df_tgt=target, scd_columns=names
-    )
+    result = loader.transform(next_day, "id", df_tgt=target, scd_columns=names)
     assert sorted((r[field], r.upsert_flag) for r in result.collect()) == [
         ("A", "U"),
         ("B", "I"),
@@ -182,7 +167,7 @@ def test_reappearance_clears_previous_latest_flag(spark, open_end, custom_names)
     loader = SCD2Loader(spark)
 
     def load(source, target=None):
-        return loader.slowly_changing_dimension(
+        return loader.transform(
             source,
             ["id", "region"],
             df_tgt=target,
@@ -247,31 +232,27 @@ def test_latest_flag_requires_target_metadata(spark):
         [(1, "A", datetime(2024, 1, 1))],
         "id long, city string, snapshot_date timestamp",
     )
-    target = loader.slowly_changing_dimension(source, "id")
+    target = loader.transform(source, "id")
     with pytest.raises(DataValidationError, match="latest_record_flag"):
-        loader.slowly_changing_dimension(
-            source, "id", df_tgt=target, enable_latest_record_flag=True
-        )
+        loader.transform(source, "id", df_tgt=target, enable_latest_record_flag=True)
 
 
 def test_transformation_keeps_insert_date_of_closed_versions(spark):
     loader = SCD2Loader(spark)
     schema = "id long, city string, snapshot_date string"
     written = datetime(2024, 1, 1, 8)
-    target = loader.slowly_changing_dimension(
+    target = loader.transform(
         spark.createDataFrame([(1, "A", "2024-01-01")], schema), "id"
     ).withColumn("insert_date", f.lit(written))
     source = spark.createDataFrame([(1, "B", "2024-01-02")], schema)
 
-    result = loader.slowly_changing_dimension(source, "id", df_tgt=target)
+    result = loader.transform(source, "id", df_tgt=target)
     dates = {r.upsert_flag: r.insert_date for r in result.collect()}
     assert dates["U"] == written
     assert dates["I"] > written
 
     # insert_date is optional in the target, so there may be nothing to keep.
-    result = loader.slowly_changing_dimension(
-        source, "id", df_tgt=target.drop("insert_date")
-    )
+    result = loader.transform(source, "id", df_tgt=target.drop("insert_date"))
     assert result.filter("insert_date IS NULL").isEmpty()
 
 
@@ -291,8 +272,8 @@ def test_map_columns_are_rejected_unless_left_out(spark, schema):
     loader = SCD2Loader(spark)
     source = spark.createDataFrame([(1, None, "2024-01-01")], schema)
     with pytest.raises(DataValidationError, match=r"Map columns.*\['tags'\]"):
-        loader.slowly_changing_dimension(source, "id")
-    result = loader.slowly_changing_dimension(source, "id", non_copy_fields=["tags"])
+        loader.transform(source, "id")
+    result = loader.transform(source, "id", non_copy_fields=["tags"])
     assert result.count() == 1
 
 
@@ -302,7 +283,7 @@ def test_reserved_names_ignore_case(spark, name):
         [(1, "A", "2024-01-01")], f"id long, {name} string, snapshot_date string"
     )
     with pytest.raises(DataValidationError, match=f"reserved.*{name}"):
-        SCD2Loader(spark).slowly_changing_dimension(source, "id")
+        SCD2Loader(spark).transform(source, "id")
 
 
 @pytest.mark.parametrize(

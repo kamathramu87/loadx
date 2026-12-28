@@ -41,7 +41,7 @@ class SCD2Loader:
     def __init__(self, spark_session: SparkSession | None = None) -> None:
         self.spark = SparkSessionFactory.get_or_create_session(spark_session)
 
-    def slowly_changing_dimension(
+    def transform(
         self,
         df_src: DataFrame,
         business_keys: list[str] | str,
@@ -54,7 +54,10 @@ class SCD2Loader:
         enable_latest_record_flag: bool = False,
         source_type: SourceType = SourceType.FULL,
     ) -> DataFrame:
-        """Process slowly changing dimension type 2 transformation.
+        """Return the SCD2 history of a snapshot without writing a table.
+
+        With `df_tgt`, return only the rows to insert or update in that table.
+        Use `load()` to write the result to a Delta table.
 
         Args:
             df_src: Source DataFrame containing the data to process
@@ -154,7 +157,7 @@ class SCD2Loader:
         name; the schema must already exist. New tables omit upsert_flag. Existing
         tables must contain the configured SCD2 metadata and compatible business
         columns; schema evolution is not performed. A snapshot_date column is
-        optional in existing targets. Other options match slowly_changing_dimension.
+        optional in existing targets. Other options match transform().
 
         Requires a Delta-enabled Spark session (such as Databricks). Serialize
         writers to each dimension: transformation reads precede the atomic merge.

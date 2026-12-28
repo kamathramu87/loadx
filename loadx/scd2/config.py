@@ -58,7 +58,7 @@ class SCD2ColumnNames:
     """Custom names for SCD2 output columns.
 
     All fields are optional and default to their standard names. Pass an instance
-    of this class to `SCD2Loader.slowly_changing_dimension()` via `scd_columns`
+    of this class to `SCD2Loader.transform()` via `scd_columns`
     to rename any subset of output columns.
 
     Attributes:

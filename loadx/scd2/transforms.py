@@ -404,7 +404,7 @@ def active_versions(
 
     `version_date` may refer to `COL_ORIG_VALID_FROM`, the start of each version.
     """
-    # Targets of slowly_changing_dimension() may lack this column.
+    # Targets of transform() may lack this column.
     insert_date = config.scd_columns.insert_date
     orig_insert_date = (
         col(insert_date) if insert_date in df_tgt.columns else f.current_timestamp()

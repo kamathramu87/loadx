@@ -40,7 +40,7 @@ The next release requires Python 3.11 or later; 0.1.1 also supports 3.9 and 3.10
 
 The latest PyPI release, 0.1.1, does not include `load()` or the other changes listed
 under "Unreleased" in the [changelog](https://github.com/kamathramu87/loadx/blob/main/HISTORY.md). Until the next release, install from `main`
-to use them:
+to use them with the commands below. In 0.1.1, `transform()` is called `slowly_changing_dimension()`.
 
 ```bash
 # pip
@@ -83,7 +83,7 @@ day1 = spark.createDataFrame(
     columns,
 )
 
-target = loader.slowly_changing_dimension(
+target = loader.transform(
     df_src=day1,
     business_keys=["employee_id"],
     date_column="snapshot_date",
@@ -100,7 +100,7 @@ day2 = spark.createDataFrame(
     columns,
 )
 
-changes = loader.slowly_changing_dimension(
+changes = loader.transform(
     df_src=day2,
     business_keys=["employee_id"],
     date_column="snapshot_date",
@@ -229,8 +229,7 @@ With the Quick Start data, the table holds the full history after one call:
 
 These are the same versions as loading the snapshots one at a time, except that
 `insert_date` is the time of the single load. Afterwards, keep loading new snapshots
-into the same table as usual. `slowly_changing_dimension()` accepts several snapshots
-in the same way.
+into the same table as usual. `transform()` accepts several snapshots in the same way.
 
 - **Keep the snapshot date on every row.** Each key can have one row per date. Exact
   duplicates are collapsed, and conflicting rows are rejected.
@@ -264,7 +263,7 @@ Use `SourceType.FULL` (default) when the source is a complete daily/periodic sna
 ```python
 from loadx import SCD2Loader, SourceType
 
-result_df = loader.slowly_changing_dimension(
+result_df = loader.transform(
     df_src=source_df,
     business_keys=["employee_id"],
     date_column="snapshot_date",
@@ -275,7 +274,7 @@ result_df = loader.slowly_changing_dimension(
 Use `SourceType.INCREMENTAL` when the source only contains new or changed records — deletion detection is skipped and `delete_flag` is omitted from the output:
 
 ```python
-result_df = loader.slowly_changing_dimension(
+result_df = loader.transform(
     df_src=source_df,
     business_keys=["employee_id"],
     date_column="snapshot_date",
@@ -288,7 +287,7 @@ result_df = loader.slowly_changing_dimension(
 Add a `latest_record_flag` column to identify the most recent record per business key across all historical versions:
 
 ```python
-result_df = loader.slowly_changing_dimension(
+result_df = loader.transform(
     df_src=source_df,
     business_keys=["employee_id"],
     date_column="snapshot_date",
@@ -476,8 +475,7 @@ def apply_changes(batch, batch_id):
 
 ### `SCD2Loader.load(...)`
 
-Takes the options of `slowly_changing_dimension()`, with a table name instead of
-`df_tgt`. Returns the complete table after the load.
+Takes the options of `transform()`, with a table name instead of `df_tgt`. Returns the complete table after the load.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -523,7 +521,7 @@ Takes the options of `slowly_changing_dimension()`, with a table name instead of
 `load_scd2()` also takes `ignore_columns`, `open_end_date`, `scd_columns` and
 `enable_latest_record_flag`, which work as in `SCD2Loader.load()`.
 
-### `slowly_changing_dimension(...)`
+### `SCD2Loader.transform(...)`
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -559,7 +557,7 @@ Column names can be overridden via the `scd_columns` parameter using either `SCD
 from loadx import SCD2Loader, SCD2ColumnNames
 
 # Using SCD2ColumnNames (recommended)
-result_df = loader.slowly_changing_dimension(
+result_df = loader.transform(
     df_src=source_df,
     business_keys=["employee_id"],
     scd_columns=SCD2ColumnNames(
@@ -570,7 +568,7 @@ result_df = loader.slowly_changing_dimension(
 )
 
 # Using a dict (also supported)
-result_df = loader.slowly_changing_dimension(
+result_df = loader.transform(
     df_src=source_df,
     business_keys=["employee_id"],
     scd_columns={
