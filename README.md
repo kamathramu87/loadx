@@ -187,9 +187,13 @@ target table. See [Generate SQL](docs/index.md#generate-sql) for the limits.
 
 The Databricks Asset Bundle in `databricks.yml` builds this checkout into a wheel
 and deploys the `scd2_integration` job. Its serverless notebook installs that wheel
-with `--no-deps` (Databricks supplies Spark), restarts Python, and runs five
-integration scenarios directly. It does not invoke pytest or import the source
-checkout. Failed checks raise exceptions and fail the job.
+with `--no-deps` (Databricks supplies Spark), restarts Python, and tests every loader
+against real Delta tables: SCD2, SCD1, overwrite, generated SQL and CDC. It does not
+invoke pytest or import the source checkout. All scenarios run even if one fails, and
+any failure then fails the job.
+
+The notebook header selects serverless environment version 5, because version 1 has
+Python 3.10 and loadx needs 3.11.
 
 With a current Databricks CLI, `uv`, and workspace authentication configured:
 
@@ -213,12 +217,21 @@ and source files in `loadx/` are excluded from workspace sync to ensure the test
 exercise the installed package. The notebook's `wheel_dir` and `test_schema`
 parameters are populated by the bundle job.
 
-Each scenario creates a unique `loadx_scd2_test_<uuid>` table and drops only that
-table in cleanup. Checks cover initial creation, version updates, unchanged rows,
-composite keys, replay, deletion and reappearance, incremental feeds, custom
-metadata, null open-end dates, pre-created empty targets, and invalid input.
-The final notebook cell displays a results table. An interrupted job may leave
-one of its test tables for manual cleanup.
+Each scenario creates uniquely named `loadx_test_<uuid>` tables and drops only those
+tables in cleanup. The checks cover:
+
+- SCD2: creation, version updates, composite keys, replay, deletion and reappearance,
+  incremental feeds, custom metadata, null open-end dates and pre-created targets.
+- SCD1: updates, inserts, null values, replay and keys absent from the source.
+- Overwrite: the whole table and a `replace_where` slice.
+- Generated SQL: the same rows as `load()` after each of four snapshots, and the preview.
+  The script runs on the job's serverless compute, not in a SQL warehouse.
+- CDC: with and without history, late and repeated changes, custom operation codes, and
+  records read from a real Delta change data feed.
+- Invalid input, which must leave the table unchanged.
+
+The notebook displays a results table. An interrupted job may leave
+some of its test tables for manual cleanup.
 
 The test schema must already exist and its backing storage must permit table
 creation and writes. The job does not create schemas or change storage permissions.
