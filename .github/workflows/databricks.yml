@@ -39,6 +39,8 @@ jobs:
           # The address is a secret only to keep it out of the public logs.
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           # OAuth credentials of a service principal, not of a person.
+          # Naming the sign-in type makes the CLI report why a sign-in failed.
+          DATABRICKS_AUTH_TYPE: oauth-m2m
           DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
           DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
         run: |
