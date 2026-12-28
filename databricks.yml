@@ -36,3 +36,13 @@ targets:
     workspace:
       host: https://adb-7405615889366971.11.azuredatabricks.net
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+
+  # Databricks Free Edition, used by .github/workflows/databricks.yml. The workspace
+  # address comes from DATABRICKS_HOST. There is no development mode and the files go
+  # in the Shared folder, because both would otherwise put the name of the deploying
+  # account in the public workflow logs.
+  free:
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      test_schema: workspace.default

@@ -211,6 +211,11 @@ databricks bundle deploy -t dev --var test_schema=catalog.scratch_schema
 databricks bundle run -t dev scd2_integration
 ```
 
+The `free` target runs the same job on a Databricks Free Edition workspace, from the
+`Databricks integration` GitHub workflow. See
+[CONTRIBUTING.md](CONTRIBUTING.md#running-the-integration-tests-on-databricks-free-edition)
+for the setup.
+
 Deployment builds a fresh wheel in `dist/bundle/` and synchronizes it with the
 notebook. Library dependencies are intentionally not reinstalled in Databricks,
 and source files in `loadx/` are excluded from workspace sync to ensure the tests
