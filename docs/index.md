@@ -430,7 +430,7 @@ The resulting DataFrame includes all source columns plus:
 | `active_flag` | `active_flag` | `True` for the currently active version of a record |
 | `delete_flag` | `delete_flag` | `True` if the record was deleted in the source. Only present when `source_type=SourceType.FULL` |
 | `row_hash` | `row_hash` | SHA-256 hash of non-key columns (excluding `ignore_columns`) |
-| `insert_date` | `insert_date` | Timestamp when this record version was written to the target table |
+| `insert_date` | `insert_date` | Timestamp when this record version was first written to the target table; closing the version keeps it |
 | `upsert_flag` | `upsert_flag` | `I` for inserts, `U` for updates |
 | `latest_record_flag` | `latest_record_flag` | `True` for the most recent record per business key. Only present when `enable_latest_record_flag=True` |
 
@@ -510,6 +510,8 @@ cause and run the load again.
 | `Merge source is missing target columns: [...]` | The table has a column that the source no longer has. | Add it back to the source, for example as nulls: `df.withColumn("city", f.lit(None).cast("string"))`. Keys that had a value get a new version. |
 | `delete_flag` is reported missing | `source_type` differs from earlier loads. | Use the same `source_type` for every load of a table. |
 | `Source columns use names reserved for SCD2 output or processing` | A source column is called, for example, `valid_from`. | Rename it, or rename the output column with `scd_columns`. |
+| `Unknown scd_columns keys: [...]` | A key in the `scd_columns` dict is misspelled. | Use one of the valid keys listed in the message. |
+| `Map columns cannot be compared for changes: [...]` | Spark cannot compare maps or remove duplicate rows that contain them. | Convert the column, for example with `f.to_json("tags")`, or for SCD2 list it in `non_copy_fields` to leave it out. |
 | `Target has rows with active_flag = true whose valid_until differs from open_end_date` | `open_end_date` or the Spark session time zone differs from earlier loads. | Use the values the table was written with. |
 | `Source and target columns differ` | `SCD1Loader` or `OverwriteLoader` got different columns from the table's. | Make the column names match. The order does not matter. |
 | `Source has rows that do not match replace_where` | Some source rows are outside the slice being replaced. | Filter the source with the same condition. |

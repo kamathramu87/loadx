@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import pyspark.sql.functions as f
 import pytest
 
-from loadx import SCD2Loader, SourceType
+from loadx import SCD2Loader, SourceType, generate_scd2_sql
 from loadx.exceptions import DataValidationError, OldDataExceptionError
 from loadx.scd2.delta import LAST_SNAPSHOT_PROPERTY
 
@@ -157,3 +157,68 @@ def test_time_zone_aware_open_end_date_is_an_exact_instant(spark, table):
     stored = result.filter("active_flag").select(f.unix_micros("valid_until")).first()
     assert stored[0] == int(open_end.timestamp()) * 1_000_000
     assert result.count() == 2
+
+
+def insert_dates(spark, table):
+    rows = spark.table(table).select("id", "city", f.unix_micros("insert_date"))
+    return {(key, city): written for key, city, written in rows.collect()}
+
+
+@pytest.mark.parametrize("use_sql", [False, True])
+def test_updating_a_version_keeps_its_insert_date(spark, table, use_sql):
+    def load(day, rows):
+        df = snapshot(spark, day, rows)
+        options = {"enable_latest_record_flag": True}
+        if not use_sql:
+            SCD2Loader(spark).load(df, table, "id", **options)
+            return
+        view = f"{table}_source"
+        df.createOrReplaceTempView(view)
+        script = generate_scd2_sql(view, table, df.columns, "id", **options)
+        for statement in script.statements:
+            spark.sql(statement).collect()
+        spark.catalog.dropTempView(view)
+
+    load(1, [(1, "A"), (2, "B"), (3, "C")])
+    first = insert_dates(spark, table)
+    # Key 1 changes and key 2 is deleted, which closes both versions.
+    load(2, [(1, "Z"), (3, "C")])
+    second = insert_dates(spark, table)
+    assert second.pop((1, "Z")) > first[(1, "A")]
+    assert second == first
+
+
+def test_columns_with_dots_and_backticks(spark, table):
+    """Such names must not be read as struct fields."""
+    columns = ["customer.id", "address.city", "tick`name", "audit.at", "as.of"]
+    renamed = {"valid_from": "valid.from", "valid_until": "valid.until"}
+    options = {
+        "business_keys": "customer.id",
+        "date_column": "as.of",
+        "ignore_columns": ["audit.at"],
+        "non_copy_fields": ["raw.file"],
+        "scd_columns": {**renamed, "row_hash": "row.hash", "active_flag": "is.active"},
+        "enable_latest_record_flag": True,
+    }
+
+    def load(rows):
+        df = spark.createDataFrame(rows, "a int, b string, c string, d int, e string")
+        df = df.toDF(*columns).withColumn("raw.file", f.lit("x"))
+        return SCD2Loader(spark).load(df, table, **options)
+
+    load([(1, "A", "x", 1, "2024-01-01"), (2, "B", "x", 1, "2024-01-01")])
+    load([(1, "C", "x", 2, "2024-01-02")])
+    result = load([(1, "C", "x", 3, "2024-01-03"), (2, "B", "x", 3, "2024-01-03")])
+    selected = result.select(
+        "`customer.id`",
+        "`address.city`",
+        f.date_format("`valid.from`", "yyyy-MM-dd HH:mm"),
+        f.date_format("`valid.until`", "yyyy-MM-dd HH:mm"),
+        "latest_record_flag",
+    )
+    assert sorted(tuple(r) for r in selected.collect()) == [
+        (1, "A", JAN(1), JAN(2), False),
+        (1, "C", JAN(2), OPEN, True),
+        (2, "B", JAN(1), JAN(2), False),
+        (2, "B", JAN(3), OPEN, True),
+    ]

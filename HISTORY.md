@@ -21,6 +21,15 @@ Unreleased
   unchanged rows again. Targets whose active rows do not match `open_end_date` are
   rejected. If this affects an existing table, pass the stored end date as a
   time-zone-aware `open_end_date`.
+- Keep the original `insert_date` when a load closes or updates an existing version.
+  Dates that earlier loads replaced cannot be restored. Generate SQL scripts again to
+  get this fix.
+- Raise `ConfigurationError` for unknown keys in an `scd_columns` dict, which were
+  ignored before.
+- Support SCD2 column names that contain dots or backticks.
+- Reject map columns in SCD2 sources with a clear error that suggests a fix.
+- Ignore case when checking for reserved and duplicate SCD2 column names, as Spark does
+  by default. A source column such as `Valid_From` or `Deleted` is now rejected.
 - Normalize snapshot dates to `TimestampType` before validation and processing.
   Support dates, timestamps, timestamp_ntz values and parseable strings; reject
   malformed strings in either ANSI mode and reject unsupported types. Document

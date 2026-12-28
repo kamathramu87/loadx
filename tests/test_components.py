@@ -86,7 +86,6 @@ class TestSCD2ColumnNames:
         data = {
             "valid_from": "start_date",
             "valid_until": "end_date",
-            "invalid_field": "should_be_ignored",
         }
 
         columns = SCD2ColumnNames.from_dict(data)
@@ -94,7 +93,6 @@ class TestSCD2ColumnNames:
         assert columns.valid_from == "start_date"
         assert columns.valid_until == "end_date"
         assert columns.active_flag == "active_flag"  # default value
-        assert not hasattr(columns, "invalid_field")
 
     def test_field_list(self):
         """Test getting field list."""
