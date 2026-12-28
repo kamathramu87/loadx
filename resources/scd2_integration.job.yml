@@ -6,12 +6,13 @@ resources:
       tasks:
         - task_key: scd2_delta_checks
           # No cluster definition: use Databricks serverless notebook compute.
+          # The notebook's header sets the serverless environment version.
           notebook_task:
             notebook_path: ../notebooks/test_scd2_delta.py
             base_parameters:
               wheel_dir: ${workspace.file_path}/dist/bundle
               test_schema: ${var.test_schema}
-          timeout_seconds: 1800
+          timeout_seconds: 3600
           max_retries: 0
           # Surface test failures without serverless optimization retries.
           disable_auto_optimization: true

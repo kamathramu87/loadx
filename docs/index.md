@@ -162,12 +162,12 @@ databricks bundle deploy -t dev
 databricks bundle run -t dev scd2_integration
 ```
 
-The notebook installs the built wheel, restarts Python, and runs five integration
-scenarios directly, without pytest. Exceptions fail the job, and a successful run
-displays a scenario results table. Override the existing scratch schema with
-`--var test_schema=catalog.schema` when deploying. The configured schema's backing
-storage must permit table creation and writes. Each scenario cleans up its own
-uniquely named table.
+The notebook installs the built wheel, restarts Python, and tests SCD2, SCD1,
+overwrite, generated SQL and CDC loads directly, without pytest. Every scenario runs,
+a results table is displayed, and any failure fails the job. Override the existing
+scratch schema with `--var test_schema=catalog.schema` when deploying. The configured
+schema's backing storage must permit table creation and writes. Each scenario cleans up
+its own uniquely named tables.
 
 ### Generate SQL
 

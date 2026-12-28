@@ -1,15 +1,28 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "5"
+# ///
 # MAGIC %md
-# MAGIC # SCD2 Delta integration checks
-# MAGIC This bundle job installs its built wheel, runs five scenarios, and cleans up
-# MAGIC its uniquely named test tables. Any failed check fails the job.
+# MAGIC # Delta integration checks for every loader
+# MAGIC This bundle job installs its built wheel, runs every scenario, and cleans up
+# MAGIC its uniquely named test tables. All scenarios run even if one fails, and any
+# MAGIC failure then fails the job. The block above selects a serverless environment,
+# MAGIC because version 1 has Python 3.10 and loadx needs 3.11.
 
 # COMMAND ----------
 
 # ruff: noqa: E402 -- imports must follow the notebook library installation/restart
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+
+if sys.version_info < (3, 11):  # noqa: UP036 -- this guards against an old environment
+    raise RuntimeError(
+        f"loadx needs Python 3.11, but this notebook runs {sys.version.split()[0]}. "
+        "Choose serverless environment version 2 or later."
+    )
 
 notebook_utils = globals()["dbutils"]
 notebook_utils.widgets.text("wheel_dir", "")
@@ -39,11 +52,26 @@ globals()["dbutils"].library.restartPython()
 import logging
 from contextlib import contextmanager
 from datetime import datetime
+from functools import partial
 from importlib.metadata import version
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from loadx import SCD2ColumnNames, SCD2Loader, SourceType
-from loadx.scd2.delta import quote_table
+from loadx import (
+    CDCLoader,
+    CDCOperations,
+    OverwriteLoader,
+    SCD1Loader,
+    SCD2ColumnNames,
+    SCD2Loader,
+    SourceType,
+    generate_scd2_sql,
+)
+from loadx.exceptions import DataValidationError
+from loadx.utils.delta import quote_table
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 logger = logging.getLogger("loadx.integration")
 spark = globals()["spark"]
@@ -58,21 +86,42 @@ def require(condition, message):
         raise AssertionError(message)
 
 
-@contextmanager
-def temporary_target():
-    table = f"{test_schema}.loadx_scd2_test_{uuid4().hex}"
-    quoted = quote_table(table)
+def require_rows(df, expected, message):
+    actual = sorted(map(tuple, df.collect()), key=repr)
+    wanted = sorted(expected, key=repr)
+    require(actual == wanted, f"{message}: expected {wanted}, got {actual}")
+
+
+def require_error(action, error_type, text):
     try:
-        yield spark, table
+        action()
+    except error_type as error:
+        require(text in str(error), f"Expected {text!r} in the error, got: {error}")
+    else:
+        raise AssertionError(f"Expected an error containing {text!r}")
+
+
+@contextmanager
+def temporary_tables():
+    """Give a function that returns unused table names, and drop those tables after."""
+    tables = []
+
+    def new_table():
+        tables.append(f"{test_schema}.loadx_test_{uuid4().hex}")
+        return tables[-1]
+
+    try:
+        yield new_table
     finally:
-        spark.sql(f"DROP TABLE IF EXISTS {quoted}").collect()
+        for table in tables:
+            spark.sql(f"DROP TABLE IF EXISTS {quote_table(table)}").collect()
 
 
 # COMMAND ----------
 
 
-def test_delta_history(target, custom, incremental):
-    spark, table = target
+def test_scd2_history(new_table, custom, incremental):
+    table = new_table()
     names = SCD2ColumnNames()
     if custom:
         names = SCD2ColumnNames(
@@ -152,10 +201,8 @@ def test_delta_history(target, custom, incremental):
         require(not old[names.latest_record_flag], "not old[names.latest_record_flag]")
 
 
-def test_existing_empty_target_without_snapshot_date_and_invalid_batch(target):
-    from loadx.exceptions import DataValidationError
-
-    spark, table = target
+def test_scd2_existing_empty_target_and_invalid_batch(new_table):
+    table = new_table()
     loader = SCD2Loader(spark)
 
     def source(day, cities):
@@ -204,19 +251,286 @@ def test_existing_empty_target_without_snapshot_date_and_invalid_batch(target):
 
 # COMMAND ----------
 
-results = []
+
+def test_scd1(new_table):
+    table = new_table()
+    loader = SCD1Loader(spark)
+
+    def load(*rows):
+        source = spark.createDataFrame(rows, "id int, region string, city string")
+        return loader.load(source, table, ["id", "region"])
+
+    first = [(1, "east", "A"), (1, "west", "B"), (2, "east", None), (3, "east", "C")]
+    require_rows(load(*first, first[0]), first, "First load")
+    # One change, one null filled in, one unchanged, one new, and one key left out.
+    batch = [(1, "east", "X"), (1, "west", "B"), (2, "east", "Y"), (4, "east", "D")]
+    expected = [*batch, (3, "east", "C")]
+    require_rows(load(*batch), expected, "Upsert")
+    require_rows(load(*batch), expected, "Repeated upsert")
+    require_error(
+        lambda: load((1, "east", "P"), (1, "east", "Q")), DataValidationError, "key"
+    )
+    require_rows(spark.table(quote_table(table)), expected, "After a rejected load")
+
+
+# COMMAND ----------
+
+
+def test_overwrite(new_table):
+    table = new_table()
+    loader = OverwriteLoader(spark)
+
+    def rows(*values):
+        return spark.createDataFrame(values, "id int, region string, amount int")
+
+    first = [(1, "EU", 10), (2, "UK", 20), (3, "US", 30)]
+    require_rows(loader.load(rows(*first), table), first, "First load")
+    # Columns are matched by name, and duplicate rows are kept.
+    reordered = rows((4, "EU", 40), (4, "EU", 40)).select("amount", "region", "id")
+    sliced = [(4, "EU", 40), (4, "EU", 40), (3, "US", 30)]
+    for attempt in ("Slice", "Repeated slice"):
+        result = loader.load(reordered, table, replace_where="region IN ('EU', 'UK')")
+        require_rows(result, sliced, attempt)
+    require_error(
+        lambda: loader.load(rows((5, "US", 50)), table, replace_where="region = 'EU'"),
+        DataValidationError,
+        "replace_where",
+    )
+    require_rows(spark.table(quote_table(table)), sliced, "After a rejected load")
+    require_rows(
+        loader.load(rows((6, "US", 60)), table), [(6, "US", 60)], "Whole table"
+    )
+
+
+# COMMAND ----------
+
+
+def test_generated_sql(new_table, incremental):
+    """The script must write the same rows as load(), which runs beside it."""
+    source, expected, actual = new_table(), new_table(), new_table()
+    options = {
+        "business_keys": "id",
+        "source_type": SourceType.INCREMENTAL if incremental else SourceType.FULL,
+        "enable_latest_record_flag": True,
+    }
+
+    def script(day, rows):
+        batch = spark.createDataFrame(
+            [(key, city, f"2024-01-{day:02d}") for key, city in rows],
+            "id int, city string, snapshot_date string",
+        )
+        OverwriteLoader(spark).load(batch, source)
+        return batch, generate_scd2_sql(source, actual, batch.columns, **options)
+
+    def run(sql):
+        for statement in sql.statements:
+            spark.sql(statement).collect()
+
+    def stored(table):
+        return spark.table(quote_table(table)).drop("insert_date")
+
+    # Create, then change, delete and add, then reappear, then nothing changes.
+    days = [
+        [(1, "A"), (2, "B"), (3, None)],
+        [(1, "C"), (3, None), (4, "D")],
+        [(1, "C"), (2, "B"), (3, "E"), (4, "D")],
+        [(1, "C"), (2, "B"), (3, "E"), (4, "D")],
+    ]
+    for day, rows in enumerate(days, start=1):
+        batch, sql = script(day, rows)
+        spark.sql(sql.create_table).collect()
+        previewed = len(spark.sql(sql.preview).collect())
+        require((previewed == 0) == (day == 4), f"Day {day} previewed {previewed} rows")
+        run(sql)
+        SCD2Loader(spark).load(batch, expected, **options)
+        wanted = [tuple(r) for r in stored(expected).collect()]
+        require_rows(stored(actual), wanted, f"Day {day}")
+
+    before = [tuple(r) for r in stored(actual).collect()]
+    _, conflicting = script(5, [(1, "P"), (1, "Q")])
+    # The error class differs between Spark Connect and classic sessions.
+    require_error(lambda: run(conflicting), Exception, "loadx:")
+    require_rows(stored(actual), before, "After a rejected script")
+
+
+# COMMAND ----------
+
+
+CHANGE_SCHEMA = "op string, id int, city string, changed_at string, pos long"
+SEQUENCE = ["changed_at", "pos"]
+
+
+def change_records(*rows):
+    return spark.createDataFrame(
+        [
+            (op, key, city, f"2024-01-{day:02d}", pos)
+            for op, key, city, day, pos in rows
+        ],
+        CHANGE_SCHEMA,
+    )
+
+
+def test_cdc_scd1(new_table):
+    table = new_table()
+    # SQL Server codes: 1 delete, 2 insert, 3 row before update, 4 row after update
+    codes = CDCOperations(upsert=("2", "4"), delete=("1",), ignore=("3",))
+
+    def load(*rows):
+        return (
+            CDCLoader(spark)
+            .load_scd1(change_records(*rows), table, "id", SEQUENCE, operations=codes)
+            .select("id", "city")
+        )
+
+    # Key 1 changes twice in one batch, listed out of order.
+    first = load(("4", 1, "B", 1, 3), ("2", 1, "A", 1, 1), ("2", 2, "C", 1, 2))
+    require_rows(first, [(1, "B"), (2, "C")], "First batch")
+    batch = [
+        ("3", 1, "B", 2, 4),
+        ("4", 1, "D", 2, 5),
+        ("1", 2, None, 2, 6),
+        ("2", 3, "E", 2, 7),
+    ]
+    expected = [(1, "D"), (3, "E")]
+    require_rows(load(*batch), expected, "Update, delete and insert")
+    require_rows(load(*batch), expected, "Repeated batch")
+    require_rows(load(("4", 1, "late", 1, 9)), expected, "Late change")
+    require_error(lambda: load(("9", 1, "Z", 3, 8)), DataValidationError, "operation")
+    require_rows(
+        spark.table(quote_table(table)).select("id", "city"),
+        expected,
+        "After a rejected batch",
+    )
+
+
+def test_cdc_scd2(new_table):
+    table = new_table()
+
+    def versions(df):
+        return df.selectExpr(
+            "id",
+            "city",
+            "date_format(valid_from, 'MM-dd')",
+            "date_format(valid_until, 'yyyy-MM-dd')",
+            "active_flag",
+            "delete_flag",
+        )
+
+    def load(*rows):
+        changes = change_records(*rows)
+        return versions(CDCLoader(spark).load_scd2(changes, table, "id", SEQUENCE))
+
+    # The table starts from a full snapshot and continues from the change feed.
+    snapshot = spark.createDataFrame(
+        [(1, "A", "2024-01-01"), (2, "B", "2024-01-01")],
+        "id int, city string, changed_at string",
+    )
+    SCD2Loader(spark).load(snapshot, table, "id", date_column="changed_at")
+    batch = [
+        ("U", 1, "C", 2, 1),
+        ("U", 1, "D", 3, 2),
+        ("D", 2, None, 3, 3),
+        ("I", 3, "E", 3, 4),
+    ]
+    end = "9999-12-31"
+    expected = [
+        (1, "A", "01-01", "2024-01-02", False, False),
+        (1, "C", "01-02", "2024-01-03", False, False),
+        (1, "D", "01-03", end, True, False),
+        (2, "B", "01-01", "2024-01-03", False, True),
+        (3, "E", "01-03", end, True, False),
+    ]
+    require_rows(load(*batch), expected, "Changes after a snapshot")
+    require_rows(load(*batch), expected, "Repeated batch")
+    require_rows(load(("U", 1, "late", 2, 9)), expected, "Late change")
+    require_rows(load(), expected, "Empty batch")
+    returned = load(("I", 2, "F", 5, 5))
+    expected.append((2, "F", "01-05", end, True, False))
+    require_rows(returned, expected, "Key added again after its delete")
+
+
+def test_cdc_from_delta_change_data_feed(new_table):
+    """Real change records, as documented for Delta change data feed."""
+    source, current, history = new_table(), new_table(), new_table()
+    name = quote_table(source)
+    for statement in (
+        f"CREATE TABLE {name} (id INT, city STRING) USING DELTA "
+        "TBLPROPERTIES (delta.enableChangeDataFeed = true)",
+        f"INSERT INTO {name} VALUES (1, 'A'), (2, 'B'), (3, 'C')",  # noqa: S608 -- quoted name
+        f"UPDATE {name} SET city = 'X' WHERE id = 1",  # noqa: S608 -- quoted name
+        f"DELETE FROM {name} WHERE id = 2",  # noqa: S608 -- quoted name
+    ):
+        spark.sql(statement).collect()
+    feed = (
+        spark.read.option("readChangeFeed", "true")
+        .option("startingVersion", 0)
+        .table(name)
+    )
+    options = {
+        "business_keys": "id",
+        "sequence_columns": ["_commit_timestamp", "_commit_version"],
+        "operation_column": "_change_type",
+    }
+    loader = CDCLoader(spark)
+    result = loader.load_scd1(feed, current, **options)
+    require_rows(result.select("id", "city"), [(1, "X"), (3, "C")], "Current rows")
+    result = loader.load_scd2(feed, history, **options)
+    require_rows(
+        result.select("id", "city", "active_flag", "delete_flag"),
+        [
+            (1, "A", False, False),
+            (1, "X", True, False),
+            (2, "B", False, True),
+            (3, "C", True, False),
+        ],
+        "History",
+    )
+
+
+# COMMAND ----------
+
+scenarios: dict[str, Callable] = {}
 for incremental in (False, True):
     for custom in (False, True):
-        scenario = f"history: incremental={incremental}, custom_metadata={custom}"
-        with temporary_target() as target:
-            test_delta_history(target, custom, incremental)
-        results.append((scenario, "PASSED"))
-        logger.info("PASSED: %s", scenario)
+        scenarios[
+            f"SCD2: incremental={incremental}, custom_metadata={custom}"
+        ] = partial(test_scd2_history, custom=custom, incremental=incremental)
+scenarios[
+    "SCD2: empty target, optional snapshot_date, conflicting input"
+] = test_scd2_existing_empty_target_and_invalid_batch
+scenarios["SCD1"] = test_scd1
+scenarios["Overwrite: whole table and slice"] = test_overwrite
+for incremental in (False, True):
+    scenarios[f"Generated SQL matches load(): incremental={incremental}"] = partial(
+        test_generated_sql, incremental=incremental
+    )
+scenarios["CDC without history"] = test_cdc_scd1
+scenarios["CDC with history, after a snapshot"] = test_cdc_scd2
+scenarios["CDC from Delta change data feed"] = test_cdc_from_delta_change_data_feed
 
-with temporary_target() as target:
-    test_existing_empty_target_without_snapshot_date_and_invalid_batch(target)
-results.append(("empty target, optional snapshot_date, conflicting input", "PASSED"))
-globals()["display"](spark.createDataFrame(results, "scenario string, result string"))
+results = []
+for scenario, check in scenarios.items():
+    try:
+        with temporary_tables() as new_table:
+            check(new_table)
+    except Exception as error:
+        # Keep going, so that one run reports every problem.
+        logger.exception("FAILED: %s", scenario)
+        results.append((scenario, "FAILED", f"{type(error).__name__}: {error}"[:2000]))
+    else:
+        logger.info("PASSED: %s", scenario)
+        results.append((scenario, "PASSED", ""))
+globals()["display"](
+    spark.createDataFrame(results, "scenario string, result string, error string")
+)
+
+# COMMAND ----------
+
+failed = [f"{scenario}: {error}" for scenario, _, error in results if error]
+if failed:
+    raise AssertionError(
+        f"{len(failed)} of {len(results)} scenarios failed\n" + "\n".join(failed)
+    )
 globals()["dbutils"].notebook.exit(
-    f"All {len(results)} SCD2 Delta integration scenarios passed"
+    f"All {len(results)} Delta integration scenarios passed"
 )
