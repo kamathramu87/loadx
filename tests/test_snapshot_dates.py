@@ -40,13 +40,9 @@ def test_initial_and_incremental_dates(date_spark, data_type, day1, day2, source
     options = dict(
         date_column="observed_at", source_type=source_type, open_end_date=None
     )
-    target = loader.slowly_changing_dimension(first, "id", **options).localCheckpoint(
-        eager=True
-    )
+    target = loader.transform(first, "id", **options).localCheckpoint(eager=True)
     try:
-        result = loader.slowly_changing_dimension(
-            second, "id", df_tgt=target, **options
-        )
+        result = loader.transform(second, "id", df_tgt=target, **options)
         for frame in (target, result):
             for column in ("observed_at", "valid_from", "valid_until"):
                 assert isinstance(frame.schema[column].dataType, TimestampType)
@@ -81,7 +77,7 @@ def test_invalid_strings_fail_before_null_validation(date_spark, ansi, bad_date)
         "id long, city string, snapshot_date string",
     )
     with pytest.raises(DataValidationError, match="snapshot_date.*cannot be parsed"):
-        SCD2Loader(date_spark).slowly_changing_dimension(source, "id")
+        SCD2Loader(date_spark).transform(source, "id")
 
 
 @pytest.mark.parametrize(
@@ -98,7 +94,7 @@ def test_unsupported_snapshot_types_are_rejected(date_spark, data_type, value):
         [(1, "A", value)], f"id long, city string, snapshot_date {data_type}"
     )
     with pytest.raises(DataValidationError, match="snapshot_date.*must be date"):
-        SCD2Loader(date_spark).slowly_changing_dimension(source, "id")
+        SCD2Loader(date_spark).transform(source, "id")
 
 
 @pytest.mark.parametrize("data_type", ["date", "string", "timestamp", "timestamp_ntz"])
@@ -107,7 +103,7 @@ def test_null_dates_still_fail_row_validation(date_spark, data_type):
         [(1, "A", None)], f"id long, city string, snapshot_date {data_type}"
     )
     with pytest.raises(DataValidationError, match="null"):
-        SCD2Loader(date_spark).slowly_changing_dimension(source, "id")
+        SCD2Loader(date_spark).transform(source, "id")
 
 
 @pytest.mark.parametrize("conflicting", [False, True])
@@ -124,9 +120,9 @@ def test_equivalent_strings_are_deduplicated_after_normalization(
     loader = SCD2Loader(date_spark)
     if conflicting:
         with pytest.raises(DataValidationError, match="conflicting rows"):
-            loader.slowly_changing_dimension(source, "id")
+            loader.transform(source, "id")
     else:
-        assert loader.slowly_changing_dimension(source, "id").count() == 1
+        assert loader.transform(source, "id").count() == 1
 
 
 def test_offset_dates_order_by_instant_with_microsecond_precision(date_spark):
@@ -138,10 +134,7 @@ def test_offset_dates_order_by_instant_with_microsecond_precision(date_spark):
         "id long, city string, snapshot_date string",
     )
     rows = (
-        SCD2Loader(date_spark)
-        .slowly_changing_dimension(source, "id")
-        .orderBy("valid_from")
-        .collect()
+        SCD2Loader(date_spark).transform(source, "id").orderBy("valid_from").collect()
     )
     assert [row.city for row in rows] == ["earlier", "later"]
     assert rows[0].valid_from.timestamp() == 1704067200.000001
@@ -164,7 +157,7 @@ def test_naive_dates_use_session_timezone(date_spark, data_type, value):
     source = date_spark.createDataFrame(
         [(1, value)], f"id long, snapshot_date {data_type}"
     )
-    output = SCD2Loader(date_spark).slowly_changing_dimension(source, "id")
+    output = SCD2Loader(date_spark).transform(source, "id")
     for column in ("snapshot_date", "valid_from", "valid_until"):
         assert isinstance(output.schema[column].dataType, TimestampType)
     expected_epoch = 1704047400  # 2023-12-31 18:30:00 UTC = 2024-01-01 midnight IST
@@ -175,7 +168,7 @@ def test_naive_dates_use_session_timezone(date_spark, data_type, value):
 
 def test_normalized_strings_retain_stale_source_protection(date_spark):
     loader = SCD2Loader(date_spark)
-    target = loader.slowly_changing_dimension(
+    target = loader.transform(
         date_spark.createDataFrame(
             [(1, "2024-01-02")], "id long, snapshot_date string"
         ),
@@ -185,4 +178,4 @@ def test_normalized_strings_retain_stale_source_protection(date_spark):
         [(1, "2024-01-01")], "id long, snapshot_date string"
     )
     with pytest.raises(OldDataExceptionError):
-        loader.slowly_changing_dimension(old, "id", df_tgt=target)
+        loader.transform(old, "id", df_tgt=target)

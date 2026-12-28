@@ -212,9 +212,7 @@ def test_scd2_existing_empty_target_and_invalid_batch(new_table):
         )
 
     empty = (
-        loader.slowly_changing_dimension(
-            source(1, ["A"]), "id", source_type=SourceType.INCREMENTAL
-        )
+        loader.transform(source(1, ["A"]), "id", source_type=SourceType.INCREMENTAL)
         .limit(0)
         .drop("snapshot_date", "upsert_flag")
     )

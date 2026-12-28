@@ -39,7 +39,7 @@ This is a **PySpark library** for loading dimension tables. `SCD1Loader.load()` 
 
 SCD2 has two public entry points on `SCD2Loader`:
 
-- `slowly_changing_dimension()` is a transformation only. With `df_tgt` it returns merge operations (`upsert_flag` `I`/`U`), not the full target table.
+- `transform()` is a transformation only. With `df_tgt` it returns merge operations (`upsert_flag` `I`/`U`), not the full target table.
 - `load()` runs the same pipeline and persists to a Delta table, then returns the full persisted table. It needs a Delta-enabled Spark session.
 
 ### Module Layout
@@ -77,7 +77,7 @@ Outside the package, `databricks.yml`, `resources/`, `notebooks/` and `scripts/b
 ### Data Flow
 
 ```
-SCD2Loader.slowly_changing_dimension()
+SCD2Loader.transform()
   → SCD2Config.create()               # Build config from parameters
   → SCD2Loader._process()
       → transforms.validate_config()          # Keys, source_type, output column name collisions

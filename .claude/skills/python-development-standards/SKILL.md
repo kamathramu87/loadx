@@ -64,7 +64,7 @@ Keep internals private. Expose only what callers need.
 
 ```python
 class SCD2Loader:
-    def slowly_changing_dimension(self, ...):  # public API
+    def transform(self, ...):  # public API
         config = self._build_config(...)        # private
         return self._process(config)            # private
 

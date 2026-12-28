@@ -186,7 +186,7 @@ def test_preview_shows_the_changes_without_writing(spark, dimension, latest_flag
     # Key 1 changes, key 2 reappears, key 3 is deleted.
     batch = [row(1, "Z", 3), row(2, "B", 3)]
     preview = spark.sql(dim.script(batch).preview)
-    expected = SCD2Loader(spark).slowly_changing_dimension(
+    expected = SCD2Loader(spark).transform(
         spark.createDataFrame(batch, SCHEMA),
         df_tgt=spark.table(dim.actual),
         **dim.options,

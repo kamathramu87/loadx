@@ -4,6 +4,9 @@ Changelog
 Unreleased
 ----------
 
+- **Breaking:** Rename `SCD2Loader.slowly_changing_dimension()` to
+  `SCD2Loader.transform()` and remove the old name. The parameters and output are the
+  same, so only the method name needs changing in existing code.
 - Add `SCD1Loader`, which upserts rows into a Delta table and keeps no history.
 - Add `OverwriteLoader`, which replaces a whole Delta table or only the rows matching a
   `replace_where` condition.
