@@ -1,0 +1,50 @@
+name: Databricks integration
+
+# Started by hand, because Databricks Free Edition has a daily compute quota. Only
+# people with write access can start it, and pull requests never receive the credentials.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # The bundle deploys to one shared location, so runs must not overlap.
+  group: databricks-integration
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75  # the Databricks job stops itself after 60
+    # Holds the three secrets, and limits which branches can use them.
+    environment: databricks-free
+
+    steps:
+      # Actions are pinned to commits because this job holds Databricks credentials.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5.4.2
+
+      - name: Install Databricks CLI
+        uses: databricks/setup-cli@29d6ef6fff8633171b332ddf59dcf0989cb3c42f  # v1.33.0
+        with:
+          version: 1.33.0
+
+      - name: Deploy and run the integration job
+        env:
+          # The address is a secret only to keep it out of the public logs.
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          # OAuth credentials of a service principal, not of a person.
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+        run: |
+          if [ -z "$DATABRICKS_HOST" ] || [ -z "$DATABRICKS_CLIENT_ID" ] || [ -z "$DATABRICKS_CLIENT_SECRET" ]; then
+            echo "::error::The databricks-free environment lacks a secret. See CONTRIBUTING.md."
+            exit 1
+          fi
+          databricks bundle deploy -t free
+          databricks bundle run -t free scd2_integration

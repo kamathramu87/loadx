@@ -1,5 +1,41 @@
 # How to develop on this project
 
+## Running the integration tests on Databricks Free Edition
+
+The `Databricks integration` workflow deploys the bundle's `free` target to a
+[Databricks Free Edition](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations)
+workspace and runs the `scd2_integration` job there. Start it from the Actions tab
+before a release, or after changing a loader. It is not run for every pull request,
+because Free Edition stops compute for the day once its quota is used. Free Edition is
+for non-commercial use only.
+
+One-time setup:
+
+1. Sign up for Free Edition.
+2. In Databricks, open Settings > Identity and access, choose Manage next to Service
+   principals, and add a new one named `loadx-github`. Copy its application ID.
+3. On its Secrets tab, generate an OAuth secret.
+4. In the SQL editor, let it create the test tables:
+
+   ```sql
+   GRANT USE CATALOG ON CATALOG workspace TO `<application ID>`;
+   GRANT USE SCHEMA, CREATE TABLE ON SCHEMA workspace.default TO `<application ID>`;
+   ```
+
+5. In the GitHub repository settings, create an environment named `databricks-free`.
+   Under deployment branches, allow only `main`, so that a workflow edited on another
+   branch cannot read the secrets.
+6. Add three secrets to that environment: `DATABRICKS_HOST`, the workspace address up
+   to and including `.com`, `DATABRICKS_CLIENT_ID`, the application ID, and
+   `DATABRICKS_CLIENT_SECRET`.
+
+The OAuth secret expires after at most a year, and Databricks deletes it after 90 days
+without use. Generate a new one and replace `DATABRICKS_CLIENT_SECRET` when that happens.
+
+The test tables go in the `workspace.default` schema and are dropped after each
+scenario. The workflow logs are public, so avoid printing account details in them. For
+a failed run, open the job in Databricks to see which scenario failed.
+
 ## Publishing releases
 
 Update the version in `pyproject.toml` before releasing; PyPI versions cannot be
