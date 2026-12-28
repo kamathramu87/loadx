@@ -4,18 +4,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pyspark.sql.functions as f
-from pyspark.sql.types import ArrayType, MapType, StructType
 
 from loadx.exceptions import (
     BusinessKeysEmptyError,
     DataValidationError,
     EmptyDataExceptionError,
 )
-from loadx.utils.delta import quote_identifier
+from loadx.utils.delta import quote_identifier, validate_no_map_columns
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame
-    from pyspark.sql.types import DataType
 
 MAX_REPORTED_KEYS = 5
 
@@ -27,12 +25,7 @@ def prepare_source(df_src: DataFrame, business_keys: list[str]) -> DataFrame:
     missing = [c for c in business_keys if c not in df_src.columns]
     if missing:
         raise DataValidationError(f"Missing required columns: {missing}")
-    map_columns = [c.name for c in df_src.schema.fields if _contains_map(c.dataType)]
-    if map_columns:
-        raise DataValidationError(
-            f"Map columns cannot be compared for changes: {map_columns}. "
-            "Convert them to structs, arrays or JSON strings."
-        )
+    validate_no_map_columns(df_src.schema)
     if df_src.isEmpty():
         raise EmptyDataExceptionError("scd1")
 
@@ -76,11 +69,3 @@ def _duplicate_keys(df: DataFrame, business_keys: list[str]) -> list[dict[str, A
         .collect()
     )
     return [dict(zip(business_keys, row, strict=True)) for row in rows]
-
-
-def _contains_map(data_type: DataType) -> bool:
-    if isinstance(data_type, ArrayType):
-        return _contains_map(data_type.elementType)
-    if isinstance(data_type, StructType):
-        return any(_contains_map(field.dataType) for field in data_type.fields)
-    return isinstance(data_type, MapType)

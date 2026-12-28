@@ -16,6 +16,7 @@ from loadx.scd2.config import (
     COL_DELETED,
     COL_NEXT_CHANGE,
     COL_NEXT_DATE_AVAILABLE,
+    COL_ORIG_INSERT_DATE,
     COL_ORIG_VALID_FROM,
     COL_ROW_NUM,
     DEFAULT_DATE_COLUMN,
@@ -89,7 +90,8 @@ def generate_scd2_sql(
         target_table: Unquoted name of the SCD2 table; its schema must exist.
         columns: Source columns to load, including the business keys and
             date_column, spelled exactly as in the source. Use `spark.table(...).columns`
-            and leave out columns that should not reach the target.
+            and leave out columns that should not reach the target. Spark rejects
+            the script if a column contains a map.
         business_keys: Columns that constitute the business key.
         date_column: Snapshot column of type date, timestamp, timestamp_ntz or string.
         ignore_columns: Columns whose changes do not create a new version.
@@ -331,10 +333,10 @@ loadx_presence AS (
 ),
 -- A key missing from the next snapshot gets a deleted marker on that date
 loadx_events AS (
-  SELECT {self._column_list()}, {COL_ORIG_VALID_FROM}, false AS {COL_DELETED}
+  SELECT {self._column_list()}, {COL_ORIG_VALID_FROM}, {COL_ORIG_INSERT_DATE}, false AS {COL_DELETED}
   FROM loadx_presence
   UNION ALL
-  SELECT {self._column_list(COL_NEXT_DATE_AVAILABLE)}, {COL_ORIG_VALID_FROM}, true
+  SELECT {self._column_list(COL_NEXT_DATE_AVAILABLE)}, {COL_ORIG_VALID_FROM}, {COL_ORIG_INSERT_DATE}, true
   FROM loadx_presence
   WHERE {COL_NEXT_DATE_AVAILABLE} IS DISTINCT FROM {COL_DATE_LEAD}
 )"""  # noqa: S608 -- all identifiers are quoted
@@ -351,7 +353,10 @@ loadx_events AS (
             names.active_flag: self.is_active,
             names.delete_flag: "loadx_deleted_next",
             names.row_hash: q(names.row_hash),
-            names.insert_date: "current_timestamp()",
+            names.insert_date: (
+                f"CASE WHEN {COL_ORIG_VALID_FROM} IS NULL "
+                f"THEN current_timestamp() ELSE {COL_ORIG_INSERT_DATE} END"
+            ),
             names.latest_record_flag: f"{COL_ROW_NUM} = 1",
         }
         scd = t.output_scd_columns(self.config)
@@ -411,13 +416,16 @@ loadx_source AS (
 ),
 -- New snapshots, plus the active version of every key in the target
 loadx_rows AS (
-  SELECT {source_columns}, CAST(NULL AS TIMESTAMP_LTZ) AS {COL_ORIG_VALID_FROM}
+  SELECT
+    {source_columns},
+    CAST(NULL AS TIMESTAMP_LTZ) AS {COL_ORIG_VALID_FROM},
+    CAST(NULL AS TIMESTAMP_LTZ) AS {COL_ORIG_INSERT_DATE}
   FROM loadx_source AS s
   CROSS JOIN loadx_bounds AS b
   WHERE b.last_valid_from IS NULL
     OR (s.{self.date} > b.last_valid_from AND s.{self.date} >= b.last_snapshot)
   UNION ALL
-  SELECT {target_columns}, t.{self.valid_from}
+  SELECT {target_columns}, t.{self.valid_from}, t.{q(self.names.insert_date)}
   FROM {self.target} AS t
   CROSS JOIN loadx_bounds AS b
   WHERE t.{self.is_active}

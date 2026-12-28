@@ -91,7 +91,8 @@ class SCD2Loader:
             scd_columns: Override default SCD2 output column names. Accepts an
                 `SCD2ColumnNames` instance (recommended, full IDE type hints) or a plain
                 dict with any subset of keys: `valid_from`, `valid_until`,
-                `active_flag`, `delete_flag`, `row_hash`, `insert_date`.
+                `active_flag`, `delete_flag`, `row_hash`, `insert_date`,
+                `latest_record_flag`. Other keys raise ConfigurationError.
             enable_latest_record_flag: When `True`, adds a `latest_record_flag` column
                 that is `True` for the most recent record per business key.
             source_type: ``"full"`` (default) for full snapshot sources where
@@ -108,9 +109,10 @@ class SCD2Loader:
             OldDataExceptionError: When source data is older than target data
             BusinessKeysEmptyError: When no business keys are provided
             ConfigurationError: When parameters are invalid, e.g. an unknown
-                `source_type` or output column names that collide
+                `source_type` or `scd_columns` key, or output column names that
+                collide
             DataValidationError: When the source or target data is invalid, e.g.
-                missing or reserved columns, null business keys or dates, rows
+                missing, reserved or map columns, null business keys or dates, rows
                 that conflict on business key and snapshot date, or a target with
                 more than one active record per business key
 
@@ -237,7 +239,9 @@ class SCD2Loader:
                 df, df_tgt, config, latest_snapshot, last_loaded_snapshot
             )
 
-        window = Window.partitionBy(config.business_keys).orderBy(config.date_column)
+        window = Window.partitionBy(*t.cols(config.business_keys)).orderBy(
+            t.col(config.date_column)
+        )
 
         df = df.distinct()
         df = (

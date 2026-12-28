@@ -252,3 +252,67 @@ def test_latest_flag_requires_target_metadata(spark):
         loader.slowly_changing_dimension(
             source, "id", df_tgt=target, enable_latest_record_flag=True
         )
+
+
+def test_transformation_keeps_insert_date_of_closed_versions(spark):
+    loader = SCD2Loader(spark)
+    schema = "id long, city string, snapshot_date string"
+    written = datetime(2024, 1, 1, 8)
+    target = loader.slowly_changing_dimension(
+        spark.createDataFrame([(1, "A", "2024-01-01")], schema), "id"
+    ).withColumn("insert_date", f.lit(written))
+    source = spark.createDataFrame([(1, "B", "2024-01-02")], schema)
+
+    result = loader.slowly_changing_dimension(source, "id", df_tgt=target)
+    dates = {r.upsert_flag: r.insert_date for r in result.collect()}
+    assert dates["U"] == written
+    assert dates["I"] > written
+
+    # insert_date is optional in the target, so there may be nothing to keep.
+    result = loader.slowly_changing_dimension(
+        source, "id", df_tgt=target.drop("insert_date")
+    )
+    assert result.filter("insert_date IS NULL").isEmpty()
+
+
+def test_unknown_scd_columns_are_rejected():
+    with pytest.raises(ConfigurationError, match="valid_form.*valid_from"):
+        SCD2Config.create("id", scd_columns={"valid_form": "start"})
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        "id long, tags map<string,string>, snapshot_date string",
+        "id long, tags struct<a:array<map<string,int>>>, snapshot_date string",
+    ],
+)
+def test_map_columns_are_rejected_unless_left_out(spark, schema):
+    loader = SCD2Loader(spark)
+    source = spark.createDataFrame([(1, None, "2024-01-01")], schema)
+    with pytest.raises(DataValidationError, match=r"Map columns.*\['tags'\]"):
+        loader.slowly_changing_dimension(source, "id")
+    result = loader.slowly_changing_dimension(source, "id", non_copy_fields=["tags"])
+    assert result.count() == 1
+
+
+@pytest.mark.parametrize("name", ["Valid_From", "DELETED", "Upsert_Flag"])
+def test_reserved_names_ignore_case(spark, name):
+    source = spark.createDataFrame(
+        [(1, "A", "2024-01-01")], f"id long, {name} string, snapshot_date string"
+    )
+    with pytest.raises(DataValidationError, match=f"reserved.*{name}"):
+        SCD2Loader(spark).slowly_changing_dimension(source, "id")
+
+
+@pytest.mark.parametrize(
+    ("columns", "message"),
+    [
+        ({"valid_from": "period", "valid_until": "Period"}, "Duplicate output"),
+        ({"row_hash": "Deleted"}, "collide with internal"),
+    ],
+)
+def test_output_name_checks_ignore_case(columns, message):
+    config = SCD2Config.create("id", scd_columns=columns)
+    with pytest.raises(ConfigurationError, match=message):
+        validate_config(config)

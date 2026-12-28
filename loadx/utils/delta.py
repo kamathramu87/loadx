@@ -1,7 +1,14 @@
 """Delta table helpers shared by the load strategies."""
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+from pyspark.sql.types import ArrayType, MapType, StructType
+
 from loadx.exceptions import ConfigurationError, DataValidationError
+
+if TYPE_CHECKING:
+    from pyspark.sql.types import DataType
 
 
 def quote_identifier(name: str) -> str:
@@ -15,6 +22,24 @@ def quote_table(name: str) -> str:
     if not 1 <= len(parts) <= 3 or any(not p.strip() or "`" in p for p in parts):
         raise ConfigurationError(f"{name!r} must be an unquoted table identifier")
     return ".".join(quote_identifier(p) for p in parts)
+
+
+def validate_no_map_columns(schema: StructType) -> None:
+    """Reject maps at any depth: Spark cannot compare them or remove duplicates."""
+    map_columns = [c.name for c in schema.fields if _contains_map(c.dataType)]
+    if map_columns:
+        raise DataValidationError(
+            f"Map columns cannot be compared for changes: {map_columns}. "
+            "Convert them to structs, arrays or JSON strings."
+        )
+
+
+def _contains_map(data_type: DataType) -> bool:
+    if isinstance(data_type, ArrayType):
+        return _contains_map(data_type.elementType)
+    if isinstance(data_type, StructType):
+        return any(_contains_map(field.dataType) for field in data_type.fields)
+    return isinstance(data_type, MapType)
 
 
 def validate_same_columns(source: list[str], target: list[str]) -> None:

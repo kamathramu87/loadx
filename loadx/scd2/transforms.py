@@ -21,6 +21,7 @@ from loadx.scd2.config import (
     COL_DELETED,
     COL_NEXT_CHANGE,
     COL_NEXT_DATE_AVAILABLE,
+    COL_ORIG_INSERT_DATE,
     COL_ORIG_VALID_FROM,
     COL_ORIG_VALID_UNTIL,
     COL_ROW_HASH_CHANGED,
@@ -31,6 +32,7 @@ from loadx.scd2.config import (
     SourceType,
     internal_columns,
 )
+from loadx.utils.delta import quote_identifier, validate_no_map_columns
 
 if TYPE_CHECKING:
     from pyspark.sql import Column, DataFrame
@@ -39,6 +41,15 @@ if TYPE_CHECKING:
     from loadx.scd2.config import SCD2Config
 
 logger = logging.getLogger(__name__)
+
+
+def col(name: str) -> Column:
+    """Column with exactly this name; f.col would read a dot as a struct field."""
+    return f.col(quote_identifier(name))
+
+
+def cols(names: list[str]) -> list[Column]:
+    return [col(name) for name in names]
 
 
 # ---------------------------------------------------------------------------
@@ -79,7 +90,8 @@ def validate_config(config: SCD2Config) -> None:
 
 def _validate_output_column_names(config: SCD2Config) -> None:
     names = [*config.scd_columns.column_list(), UPSERT_FLAG_COLUMN]
-    duplicates = sorted({n for n in names if names.count(n) > 1})
+    lowered = [n.lower() for n in names]
+    duplicates = sorted({n for n in names if lowered.count(n.lower()) > 1})
     if duplicates:
         raise ConfigurationError(f"Duplicate output column names: {duplicates}")
 
@@ -87,11 +99,17 @@ def _validate_output_column_names(config: SCD2Config) -> None:
     reserved = internal_columns(config.date_column)
     if config.scd_columns.delete_flag == COL_DELETE_FLAG:
         reserved = reserved - {COL_DELETE_FLAG}
-    collisions = sorted(set(names) & reserved)
+    collisions = _reserved_names(names, reserved)
     if collisions:
         raise ConfigurationError(
             f"Output column names collide with internal columns: {collisions}"
         )
+
+
+def _reserved_names(names: list[str], reserved: set[str]) -> list[str]:
+    """Names that Spark and Delta would treat as a reserved one, ignoring case."""
+    lowered = {r.lower() for r in reserved}
+    return sorted({n for n in names if n.lower() in lowered})
 
 
 def validate_inputs(
@@ -112,6 +130,7 @@ def validate_required_columns(
 
 def validate_source_columns(df_src: DataFrame, config: SCD2Config) -> None:
     validate_column_names(df_src.columns, config)
+    validate_no_map_columns(df_src.drop(*(config.non_copy_fields or [])).schema)
 
 
 def validate_column_names(columns: list[str], config: SCD2Config) -> None:
@@ -131,8 +150,8 @@ def validate_column_names(columns: list[str], config: SCD2Config) -> None:
         | set(config.scd_columns.column_list())
         | {UPSERT_FLAG_COLUMN}
     )
-    kept = set(columns) - set(config.non_copy_fields or [])
-    collisions = sorted(kept & reserved)
+    kept = [c for c in columns if c not in (config.non_copy_fields or [])]
+    collisions = _reserved_names(kept, reserved)
     if collisions:
         raise DataValidationError(
             f"Source columns use names reserved for SCD2 output or processing: {collisions}. "
@@ -160,12 +179,12 @@ def normalize_snapshot_dates(df_src: DataFrame, date_column: str) -> DataFrame:
     if isinstance(date_type, TimestampType):
         return df_src
 
-    date_value = f.col(date_column)
+    date_value = col(date_column)
     if isinstance(date_type, StringType):
         # TRY_CAST returns null on parse failure regardless of ANSI settings.
-        # Escape the identifier rather than interpolating it as SQL syntax.
-        identifier = date_column.replace("`", "``")
-        normalized = f.expr(f"try_cast(`{identifier}` AS TIMESTAMP_LTZ)")
+        normalized = f.expr(
+            f"try_cast({quote_identifier(date_column)} AS TIMESTAMP_LTZ)"
+        )
         if not df_src.filter(date_value.isNotNull() & normalized.isNull()).isEmpty():
             raise DataValidationError(
                 f"Snapshot date column {date_column!r} contains a value that "
@@ -184,15 +203,17 @@ def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> int:
     """
     keys = [*config.business_keys, config.date_column]
     df = df_src.drop(*config.non_copy_fields) if config.non_copy_fields else df_src
-    has_null = f.greatest(*[f.col(c).isNull() for c in keys], f.lit(False))
+    has_null = f.greatest(*[c.isNull() for c in cols(keys)], f.lit(False))
     count_column = _temporary_column(keys, "_validation_count")
-    groups = df.distinct().groupBy(*keys).agg(f.count(f.lit(1)).alias(count_column))
+    groups = (
+        df.distinct().groupBy(*cols(keys)).agg(f.count(f.lit(1)).alias(count_column))
+    )
     stats = groups.agg(
         f.sum(f.when(has_null, f.col(count_column)).otherwise(0)).alias("null_rows"),
         f.sum(f.when(~has_null & (f.col(count_column) > 1), 1).otherwise(0)).alias(
             "conflicts"
         ),
-        _max_micros(f.col(config.date_column)).alias("latest_snapshot"),
+        _max_micros(col(config.date_column)).alias("latest_snapshot"),
     ).first()
     if stats is None:
         raise EmptyDataExceptionError
@@ -206,7 +227,7 @@ def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> int:
         sample = [
             r.asDict()
             for r in groups.filter(f.col(count_column) > 1)
-            .select(*keys)
+            .select(*cols(keys))
             .limit(MAX_REPORTED_CONFLICTS)
             .collect()
         ]
@@ -236,10 +257,10 @@ def validate_target(
     count_column = _temporary_column(config.business_keys, "_validation_count")
     duplicated = (
         active_target_rows(df_tgt, config)
-        .groupBy(*config.business_keys)
+        .groupBy(*cols(config.business_keys))
         .agg(f.count(f.lit(1)).alias(count_column))
         .filter(f.col(count_column) > 1)
-        .select(*config.business_keys)
+        .select(*cols(config.business_keys))
         .limit(MAX_REPORTED_CONFLICTS)
         .collect()
     )
@@ -258,7 +279,7 @@ def _validate_target_open_end_date(df_tgt: DataFrame, config: SCD2Config) -> Non
     active_flag = config.scd_columns.active_flag
     if active_flag not in df_tgt.columns:
         return
-    unrecognised = df_tgt.filter(f.col(active_flag) & ~_is_active(config))
+    unrecognised = df_tgt.filter(col(active_flag) & ~_is_active(config))
     if not unrecognised.isEmpty():
         raise DataValidationError(
             f"Target has rows with {active_flag} = true whose "
@@ -284,9 +305,9 @@ def validate_data_freshness(
     Returns the latest `valid_from` and the last known snapshot in epoch microseconds.
     """
     row = df_tgt.agg(
-        _max_micros(f.col(config.scd_columns.valid_from)).alias("valid_from"),
+        _max_micros(col(config.scd_columns.valid_from)).alias("valid_from"),
         _max_micros(
-            f.when(~_is_active(config), f.col(config.scd_columns.valid_until))
+            f.when(~_is_active(config), col(config.scd_columns.valid_until))
         ).alias("closed"),
     ).first()
     if row is None or row["valid_from"] is None:
@@ -336,7 +357,7 @@ def open_end_timestamp(config: SCD2Config) -> Column:
 
 
 def _is_active(config: SCD2Config) -> Column:
-    return f.col(config.scd_columns.valid_until).eqNullSafe(open_end_timestamp(config))
+    return col(config.scd_columns.valid_until).eqNullSafe(open_end_timestamp(config))
 
 
 def _temporary_column(columns: list[str], prefix: str) -> str:
@@ -371,9 +392,9 @@ def active_target_rows(df_tgt: DataFrame, config: SCD2Config) -> DataFrame:
 
 def prepare_source_data(df_src: DataFrame, config: SCD2Config) -> DataFrame:
     df = df_src.drop(*config.non_copy_fields) if config.non_copy_fields else df_src
-    return df.withColumn(
-        COL_ORIG_VALID_FROM, f.lit(None).cast(TimestampType())
-    ).withColumn(COL_ORIG_VALID_UNTIL, f.lit(None).cast(TimestampType()))
+    for name in (COL_ORIG_VALID_FROM, COL_ORIG_VALID_UNTIL, COL_ORIG_INSERT_DATE):
+        df = df.withColumn(name, f.lit(None).cast(TimestampType()))
+    return df
 
 
 def handle_incremental_load(
@@ -390,10 +411,17 @@ def handle_incremental_load(
     tgt_max_date = f.timestamp_micros(f.lit(tgt_max_micros))
     last_snapshot_date = f.timestamp_micros(f.lit(last_snapshot_micros))
 
+    # Targets of slowly_changing_dimension() may lack this column.
+    insert_date = config.scd_columns.insert_date
+    orig_insert_date = (
+        col(insert_date) if insert_date in df_tgt.columns else f.current_timestamp()
+    )
+
     # Closed history rows never change; merging them would tie on tgt_max_date
     # in the date-ordered windows and corrupt the active version.
     df_tgt_base = (
         active_target_rows(df_tgt, config)
+        .withColumn(COL_ORIG_INSERT_DATE, orig_insert_date.cast(TimestampType()))
         .withColumnRenamed(config.scd_columns.valid_from, COL_ORIG_VALID_FROM)
         .withColumnRenamed(config.scd_columns.valid_until, COL_ORIG_VALID_UNTIL)
         .drop(*config.scd_columns.column_list())
@@ -402,10 +430,10 @@ def handle_incremental_load(
 
     # The last snapshot date itself stays eligible: a corrected snapshot can be
     # re-sent for a date that opened no version yet.
-    snapshot_date = f.col(config.date_column)
+    snapshot_date = col(config.date_column)
     return df_src.filter(
         (snapshot_date > tgt_max_date) & (snapshot_date >= last_snapshot_date)
-    ).union(df_tgt_base.select(df_src.columns))
+    ).union(df_tgt_base.select(*cols(df_src.columns)))
 
 
 def apply_hash_columns(
@@ -416,7 +444,7 @@ def apply_hash_columns(
     # JSON preserves field boundaries, types and null positions; sorting makes
     # the hash independent of the source DataFrame's column order.
     payload = f.to_json(
-        f.struct(*[f.col(c) for c in hashable]),
+        f.struct(*cols(hashable)),
         options={
             "ignoreNullFields": "false",
             "timeZone": "UTC",
@@ -432,7 +460,7 @@ def apply_hash_columns(
         f.sha2(
             f.to_json(
                 f.struct(
-                    f.col(config.scd_columns.row_hash).alias("row_hash"),
+                    col(config.scd_columns.row_hash).alias("row_hash"),
                     f.col(COL_DELETED).alias("deleted"),
                 )
             ),
@@ -453,7 +481,7 @@ def filter_for_changes(
             | (f.col(COL_ROW_HASH_CHANGED_LAG) != f.col(COL_ROW_HASH_CHANGED))
         )
         .drop(COL_ROW_HASH_CHANGED_LAG, COL_ROW_HASH_CHANGED)
-        .withColumn(COL_NEXT_CHANGE, f.lead(config.date_column).over(window))
+        .withColumn(COL_NEXT_CHANGE, f.lead(col(config.date_column)).over(window))
         .withColumn(COL_DELETE_FLAG, f.lead(COL_DELETED).over(window))
     )
 
@@ -463,28 +491,30 @@ def process_deletions(df: DataFrame, config: SCD2Config) -> DataFrame:
     date_col_r = f"{date_col}{SNAPSHOT_DATE_SUFFIX}"
 
     snapshot_dates = (
-        df.select(date_col)
+        df.select(col(date_col))
         .distinct()
         .withColumn(
             COL_NEXT_DATE_AVAILABLE,
-            f.lead(date_col).over(Window.orderBy(date_col)),
+            f.lead(col(date_col)).over(Window.orderBy(col(date_col))),
         )
         .withColumnRenamed(date_col, date_col_r)
     )
 
-    max_row = snapshot_dates.agg(f.max(date_col_r).alias("max_date")).first()
+    max_row = snapshot_dates.agg(f.max(col(date_col_r)).alias("max_date")).first()
     max_snapshot_date = max_row.max_date if max_row else None
 
-    bk_window = Window.partitionBy(config.business_keys).orderBy(date_col)
+    bk_window = Window.partitionBy(*cols(config.business_keys)).orderBy(col(date_col))
 
     df_flagged = (
-        df.join(snapshot_dates, f.col(date_col) == f.col(date_col_r), "left")
-        .withColumn(COL_DATE_LEAD, f.lead(date_col).over(bk_window))
+        df.join(snapshot_dates, col(date_col) == col(date_col_r), "left")
+        .withColumn(COL_DATE_LEAD, f.lead(col(date_col)).over(bk_window))
         .withColumn(
             COL_DELETED,
             f.when(
                 (f.col(COL_NEXT_DATE_AVAILABLE) != f.col(COL_DATE_LEAD))
-                | (f.col(COL_DATE_LEAD).isNull() & (df[date_col] != max_snapshot_date)),
+                | (
+                    f.col(COL_DATE_LEAD).isNull() & (col(date_col) != max_snapshot_date)
+                ),
                 True,
             ).otherwise(False),
         )
@@ -500,7 +530,7 @@ def process_deletions(df: DataFrame, config: SCD2Config) -> DataFrame:
             df_flagged.where(f.col(COL_DELETED))
             .drop(date_col, COL_DATE_LEAD, date_col_r)
             .withColumnRenamed(COL_NEXT_DATE_AVAILABLE, date_col)
-            .select(base_cols)
+            .select(*cols(base_cols))
         )
     )
 
@@ -511,12 +541,12 @@ def add_support_columns(df: DataFrame, config: SCD2Config) -> DataFrame:
         .withColumn(
             config.scd_columns.valid_from,
             f.coalesce(
-                df[COL_ORIG_VALID_FROM], f.col(config.date_column).cast(TimestampType())
+                df[COL_ORIG_VALID_FROM], col(config.date_column).cast(TimestampType())
             ),
         )
         .withColumn(
             config.date_column,
-            f.coalesce(df[COL_ORIG_VALID_FROM], f.col(config.date_column)),
+            f.coalesce(df[COL_ORIG_VALID_FROM], col(config.date_column)),
         )
         .withColumn(
             config.scd_columns.valid_until,
@@ -530,7 +560,12 @@ def add_support_columns(df: DataFrame, config: SCD2Config) -> DataFrame:
             UPSERT_FLAG_COLUMN,
             f.when(df[COL_ORIG_VALID_FROM].isNull(), "I").otherwise("U"),
         )
-        .withColumn(config.scd_columns.insert_date, f.current_timestamp())
+        .withColumn(
+            config.scd_columns.insert_date,
+            f.when(df[COL_ORIG_VALID_FROM].isNull(), f.current_timestamp()).otherwise(
+                df[COL_ORIG_INSERT_DATE]
+            ),
+        )
     )
 
     if config.source_type == "full":
@@ -540,8 +575,8 @@ def add_support_columns(df: DataFrame, config: SCD2Config) -> DataFrame:
         )
 
     if config.enable_latest_record_flag:
-        latest_window = Window.partitionBy(config.business_keys).orderBy(
-            f.col(config.scd_columns.valid_from).desc()
+        latest_window = Window.partitionBy(*cols(config.business_keys)).orderBy(
+            col(config.scd_columns.valid_from).desc()
         )
         result = (
             result.withColumn(COL_ROW_NUM, f.row_number().over(latest_window))
@@ -559,6 +594,7 @@ def finalize_output(df: DataFrame, config: SCD2Config) -> DataFrame:
     internal_cols = {
         COL_ORIG_VALID_FROM,
         COL_ORIG_VALID_UNTIL,
+        COL_ORIG_INSERT_DATE,
         COL_NEXT_CHANGE,
         COL_DELETED,
         COL_DELETE_FLAG,
@@ -573,10 +609,10 @@ def finalize_output(df: DataFrame, config: SCD2Config) -> DataFrame:
     # would evaluate to null and drop the update closing an active version.
     valid_until_changed = ~f.coalesce(
         df[COL_ORIG_VALID_UNTIL], open_end_timestamp(config)
-    ).eqNullSafe(df[config.scd_columns.valid_until])
+    ).eqNullSafe(col(config.scd_columns.valid_until))
 
     return df.filter(valid_until_changed | df[COL_ORIG_VALID_FROM].isNull()).select(
-        source_columns + scd_output + [UPSERT_FLAG_COLUMN]
+        *cols([*source_columns, *scd_output, UPSERT_FLAG_COLUMN])
     )
 
 
@@ -590,16 +626,16 @@ def clear_previous_latest_flags(
     """
     columns = config.scd_columns
     inserted_keys = changes.filter(f.col(UPSERT_FLAG_COLUMN) == "I").select(
-        *config.business_keys
+        *cols(config.business_keys)
     )
     closed_latest = df_tgt.filter(
-        f.col(columns.latest_record_flag) & ~_is_active(config)
+        col(columns.latest_record_flag) & ~_is_active(config)
     ).join(inserted_keys, on=config.business_keys, how="left_semi")
     if config.date_column not in closed_latest.columns:
         closed_latest = closed_latest.withColumn(
-            config.date_column, f.col(columns.valid_from)
+            config.date_column, col(columns.valid_from)
         )
     updates = closed_latest.withColumn(
         columns.latest_record_flag, f.lit(False)
     ).withColumn(UPSERT_FLAG_COLUMN, f.lit("U"))
-    return changes.unionByName(updates.select(changes.columns))
+    return changes.unionByName(updates.select(*cols(changes.columns)))

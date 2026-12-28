@@ -5,6 +5,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
+from loadx.exceptions import ConfigurationError
+
 
 class SourceType(StrEnum):
     FULL = "full"
@@ -22,6 +24,7 @@ HASH_SEPARATOR = "|"
 COL_DELETED = "deleted"
 COL_ORIG_VALID_FROM = "orig_valid_from"
 COL_ORIG_VALID_UNTIL = "orig_valid_until"
+COL_ORIG_INSERT_DATE = "_orig_insert_date"
 COL_NEXT_CHANGE = "next_change"
 COL_DATE_LEAD = "date_lead"
 COL_ROW_HASH_CHANGED = "row_hash_changed"
@@ -38,6 +41,7 @@ def internal_columns(date_column: str) -> set[str]:
         COL_DELETED,
         COL_ORIG_VALID_FROM,
         COL_ORIG_VALID_UNTIL,
+        COL_ORIG_INSERT_DATE,
         COL_NEXT_CHANGE,
         COL_DATE_LEAD,
         COL_ROW_HASH_CHANGED,
@@ -85,10 +89,14 @@ class SCD2ColumnNames:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SCD2ColumnNames:
-        """Create SCD2ColumnNames instance from dictionary, filtering valid fields."""
-        field_names = {f.name for f in fields(cls)}
-        filtered_data = {k: v for k, v in data.items() if k in field_names}
-        return cls(**filtered_data)
+        """Create an instance from a dictionary, rejecting keys that are not fields."""
+        valid = [f.name for f in fields(cls)]
+        unknown = [k for k in data if k not in valid]
+        if unknown:
+            raise ConfigurationError(
+                f"Unknown scd_columns keys: {unknown}. Valid keys are {valid}"
+            )
+        return cls(**data)
 
     def field_list(self) -> list[str]:
         """Get list of all field attribute names."""
@@ -144,7 +152,7 @@ class SCD2Config:
             scd_columns: Override default SCD2 output column names. Accepts an
                 `SCD2ColumnNames` instance or a plain dict with any subset of keys:
                 `valid_from`, `valid_until`, `active_flag`, `delete_flag`, `row_hash`,
-                `insert_date`.
+                `insert_date`, `latest_record_flag`. Other keys raise ConfigurationError.
             enable_latest_record_flag: When `True`, adds a `latest_record_flag` column
                 that is `True` for the most recent record per business key.
             source_type: Whether the source is a ``"full"`` snapshot or
