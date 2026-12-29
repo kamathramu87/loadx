@@ -8,31 +8,44 @@ on:
     branches:
       - main
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.11"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: uv sync --all-extras
+
+      - name: Run checks
+        run: make check
+
   test-matrix:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Minimum supported Python (requires-python) and a newer version.
-          - {python-version: "3.11", spark: "3", test: test}
-          - {python-version: "3.13", spark: "3", test: test}
-          - {python-version: "3.13", spark: "4", test: test-spark4}
-    name: test (python ${{ matrix.python-version }}, spark ${{ matrix.spark }})
+        # Minimum supported Python (requires-python) and a newer version.
+        target:
+          - {python-version: "3.11", spark: "3", command: test}
+          - {python-version: "3.13", spark: "3", command: test}
+          - {python-version: "3.13", spark: "4", command: test-spark4}
+        # Each machine runs a third of the tests. Keep in line with --splits below.
+        part: [1, 2, 3]
+    name: test (python ${{ matrix.target.python-version }}, spark ${{ matrix.target.spark }}, part ${{ matrix.part }})
     env:
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-      UV_PYTHON: ${{ matrix.python-version }}
+      UV_PYTHON: ${{ matrix.target.python-version }}
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -43,22 +56,17 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
 
-      - name: Install dependencies
-        run: uv sync --all-extras
-
-      - name: Run checks
-        if: matrix.python-version == '3.11'
-        run: make check
-
       - name: Run tests
-        run: make ${{ matrix.test }}
+        run: >-
+          make ${{ matrix.target.command }}
+          PYTEST_ARGS="--splits 3 --group ${{ matrix.part }} --splitting-algorithm least_duration"
 
   # Branch protection requires a check named "test"; matrix jobs report under
-  # per-version names, so this job aggregates them into that single check.
+  # their own names, so this job aggregates all jobs into that single check.
   test:
     if: always()
-    needs: test-matrix
+    needs: [checks, test-matrix]
     runs-on: ubuntu-latest
     steps:
-      - name: Require all matrix jobs to pass
-        run: test "${{ needs.test-matrix.result }}" = "success"
+      - name: Require all jobs to pass
+        run: test "${{ needs.checks.result }} ${{ needs.test-matrix.result }}" = "success success"

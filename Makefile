@@ -17,12 +17,12 @@ check: ## Run code quality tools.
 .PHONY: test
 test: ## Test the code with pytest.
 	@echo "🚀 Testing code: Running pytest"
-	@uv run pytest -n auto --maxprocesses 4 --dist worksteal --cov --cov-config=pyproject.toml --cov-report=xml
+	@uv run pytest -n auto --maxprocesses 4 --dist worksteal --cov --cov-config=pyproject.toml --cov-report=xml $(PYTEST_ARGS)
 
 .PHONY: test-spark4
 test-spark4: ## Test the code with PySpark 4, in an environment of its own.
 	@echo "🚀 Testing code on PySpark 4: Running pytest"
-	@UV_PROJECT_ENVIRONMENT=.venv-spark4 uv run --no-group spark3 --group spark4 pytest -n auto --maxprocesses 4 --dist worksteal
+	@UV_PROJECT_ENVIRONMENT=.venv-spark4 uv run --no-group spark3 --group spark4 pytest -n auto --maxprocesses 4 --dist worksteal $(PYTEST_ARGS)
 
 .PHONY: build
 build: clean-build ## Build wheel and sdist files using uv.
