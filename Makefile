@@ -17,7 +17,7 @@ check: ## Run code quality tools.
 .PHONY: test
 test: ## Test the code with pytest.
 	@echo "🚀 Testing code: Running pytest"
-	@uv run pytest --cov --cov-config=pyproject.toml --cov-report=xml
+	@uv run pytest -n auto --maxprocesses 4 --dist worksteal --cov --cov-config=pyproject.toml --cov-report=xml
 
 .PHONY: build
 build: clean-build ## Build wheel and sdist files using uv.

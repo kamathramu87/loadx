@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from delta import configure_spark_with_delta_pip
+from filelock import FileLock
 from pyspark.sql import SparkSession
 from pyspark.sql.types import (
     BooleanType,
@@ -17,13 +18,14 @@ from pyspark.sql.types import (
 
 
 @pytest.fixture(scope="session", autouse=True)
-def spark(tmp_path_factory):
+def spark(tmp_path_factory, worker_id):
     # Delta settings are static, so this must be the first session created: autouse
     # keeps tests that call SCD2Loader() directly from creating a plain one.
     builder = (
         SparkSession.builder.master("local[1]")
         .config("spark.port.maxRetries", "1000")
         .config("spark.sql.shuffle.partitions", "1")
+        .config("spark.ui.enabled", "false")
         .config("spark.databricks.delta.snapshotPartitions", "1")
         .config(
             "spark.sql.warehouse.dir", str(tmp_path_factory.mktemp("spark-warehouse"))
@@ -34,7 +36,20 @@ def spark(tmp_path_factory):
             "org.apache.spark.sql.delta.catalog.DeltaCatalog",
         )
     )
-    return configure_spark_with_delta_pip(builder).getOrCreate()
+    builder = configure_spark_with_delta_pip(builder)
+    if worker_id == "master":  # not running in parallel
+        return builder.getOrCreate()
+
+    # Starting Spark downloads the Delta jars into a shared cache, which must not
+    # happen twice at once. After the first worker, the others can start together.
+    shared = tmp_path_factory.getbasetemp().parent
+    downloaded = shared / "delta-jars-downloaded"
+    with FileLock(shared / "delta-jars.lock"):
+        if not downloaded.exists():
+            session = builder.getOrCreate()
+            downloaded.touch()
+            return session
+    return builder.getOrCreate()
 
 
 @pytest.fixture
