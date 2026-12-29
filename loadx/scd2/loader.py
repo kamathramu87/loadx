@@ -12,6 +12,8 @@ from loadx.scd2.config import (
     OPEN_END_DATE,
     SCD2Config,
     SourceType,
+    ValidityEnd,
+    ValidityType,
 )
 from loadx.scd2.delta import (
     persist_changes,
@@ -59,6 +61,8 @@ class SCD2Loader:
         enable_latest_record_flag: bool = False,
         source_type: SourceType = SourceType.FULL,
         max_delete_fraction: float | None = None,
+        validity_type: ValidityType | str = ValidityType.TIMESTAMP,
+        validity_end: ValidityEnd | str = ValidityEnd.EXCLUSIVE,
     ) -> DataFrame:
         """Return the SCD2 history of a snapshot without writing a table.
 
@@ -112,6 +116,14 @@ class SCD2Loader:
                 more raises `DataValidationError` and writes nothing, which protects
                 the table from an incomplete snapshot. Checking reads the source once
                 more. Only for ``"full"`` sources. By default, there is no limit.
+            validity_type: ``"timestamp"`` (default) or ``"date"``, the type of
+                `valid_from` and `valid_until`. With ``"date"``, snapshot dates must
+                not have a time of day.
+            validity_end: ``"exclusive"`` (default) when a closed version's
+                `valid_until` equals the next version's `valid_from`. With
+                ``"inclusive"``, it is one day earlier for dates and one second
+                earlier for timestamps, which must then be whole seconds. Use the same value, and the same
+                `validity_type`, for every load of a table.
 
         Returns:
             DataFrame with SCD2 columns and transformations applied
@@ -141,6 +153,8 @@ class SCD2Loader:
             enable_latest_record_flag=enable_latest_record_flag,
             source_type=source_type,
             max_delete_fraction=max_delete_fraction,
+            validity_type=validity_type,
+            validity_end=validity_end,
         )
         changes, _ = self._process(df_src, df_tgt, config)
         return changes
@@ -159,6 +173,8 @@ class SCD2Loader:
         source_type: SourceType = SourceType.FULL,
         add_new_columns: bool = False,
         max_delete_fraction: float | None = None,
+        validity_type: ValidityType | str = ValidityType.TIMESTAMP,
+        validity_end: ValidityEnd | str = ValidityEnd.EXCLUSIVE,
     ) -> DataFrame:
         """Transform a snapshot/feed and persist its history to a Delta table.
 
@@ -205,6 +221,8 @@ class SCD2Loader:
             enable_latest_record_flag=enable_latest_record_flag,
             source_type=source_type,
             max_delete_fraction=max_delete_fraction,
+            validity_type=validity_type,
+            validity_end=validity_end,
         )
         target = (
             self.spark.table(table) if self.spark.catalog.tableExists(table) else None
@@ -239,14 +257,16 @@ class SCD2Loader:
         t.validate_source_columns(df_src, config)
         source = t.validate_source_rows(df_src, config)
         df_src = df_src.withColumn(
-            config.date_column,
-            t.timestamp_expression(df_src.schema, config.date_column),
+            config.date_column, t.fixed_snapshot_date(df_src.schema, config, source)
         )
 
         source_columns = self._source_columns(df_src, config)
 
         df = t.prepare_source_data(df_src, config)
 
+        if df_tgt is not None:
+            t.validate_date_target(df_src, df_tgt, config)
+            df_tgt = t.read_validity(df_tgt, config)
         has_target = df_tgt is not None and not df_tgt.isEmpty()
         if has_target and df_tgt is not None:
             t.validate_target(df_tgt, config, source_columns)

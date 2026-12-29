@@ -13,7 +13,8 @@ are the rules for SCD2 loads. To look up an error, see [common problems](common-
 ## Dates
 
 `date_column` can be a Spark date, timestamp, timestamp without time zone, or string. All of
-them become `TimestampType`, in the snapshot column and in the validity dates.
+them become `TimestampType`, in the snapshot column and in the validity dates. Only
+`validity_type="date"` stores the validity dates as `DateType`.
 
 - **Dates** become midnight in the Spark session time zone (`spark.sql.session.timeZone`).
 - **Strings** are parsed by Spark, for example `2024-01-01` or
@@ -23,6 +24,9 @@ them become `TimestampType`, in the snapshot column and in the validity dates.
 
 Two strings for the same moment count as the same snapshot. Microseconds are kept. A naive
 `open_end_date` also uses the session time zone.
+
+`validity_type="date"` needs dates without a time of day, and `validity_end="inclusive"` with
+timestamps needs [whole seconds](../load/scd2.md#dates-timestamps-and-overlap).
 
 ## Columns
 
@@ -48,7 +52,9 @@ cannot convert types and rejects them instead.
 
 ## Options
 
-`source_type` must be `"full"`, `"incremental"` or a `SourceType` member.
+`source_type` must be `"full"`, `"incremental"` or a `SourceType` member. `validity_type` must be
+`"timestamp"`, `"date"` or a `ValidityType` member, and `validity_end` must be `"exclusive"`,
+`"inclusive"` or a `ValidityEnd` member.
 
 If you call `transform()` with a target, it must follow the
 [target contract](../guides/transform.md#target-contract).

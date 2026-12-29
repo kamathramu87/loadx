@@ -31,6 +31,8 @@ from loadx.scd2.config import (
     SNAPSHOT_DATE_SUFFIX,
     UPSERT_FLAG_COLUMN,
     SourceType,
+    ValidityEnd,
+    ValidityType,
     internal_columns,
 )
 from loadx.utils.delta import quote_identifier, validate_no_map_columns
@@ -211,8 +213,7 @@ def timestamp_expression(schema: StructType, date_column: str) -> Column:
 
 def _unparsed_date_error(date_column: str) -> DataValidationError:
     return DataValidationError(
-        f"Snapshot date column {date_column!r} contains a value that "
-        "cannot be parsed as a timestamp"
+        f"Snapshot date column {date_column!r} contains a value that cannot be parsed as a timestamp"
     )
 
 
@@ -239,6 +240,7 @@ def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> SourceSummary
     snapshot_date = timestamp_expression(df_src.schema, date_column)
     unparsed_column = temporary_column(keys, "_validation_unparsed")
     count_column = temporary_column(keys, "_validation_count")
+    fraction_column = temporary_column(keys, "_validation_fraction")
     unparsed = col(date_column).isNotNull() & snapshot_date.isNull()
     groups = (
         df_src.select(
@@ -251,12 +253,14 @@ def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> SourceSummary
             f.count(f.lit(1)).alias(count_column),
             f.max(unparsed_column).alias(unparsed_column),
         )
+        .withColumn(fraction_column, _is_too_precise(col(date_column), config))
     )
     has_null = f.greatest(*[c.isNull() for c in cols(keys)], f.lit(False))
     stats = groups.agg(
         f.max(unparsed_column).alias("unparsed"),
         f.sum(f.when(has_null, f.col(count_column)).otherwise(0)).alias("null_rows"),
         f.max(f.col(count_column) > 1).alias("repeated"),
+        f.max(fraction_column).alias("too_precise"),
         _micros(f.min(col(date_column))).alias("first_snapshot"),
         _micros(f.max(col(date_column))).alias("last_snapshot"),
     ).first()
@@ -267,9 +271,10 @@ def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> SourceSummary
         raise _unparsed_date_error(date_column)
     if stats["null_rows"]:
         raise DataValidationError(
-            f"{stats['null_rows']} source row(s) have a null value in business keys "
-            f"or date_column {keys}"
+            f"{stats['null_rows']} source row(s) have a null value in business keys or date_column {keys}"
         )
+    if stats["too_precise"]:
+        raise _too_precise_error(config)
     if stats["repeated"]:
         _reject_conflicting_rows(
             df_src.withColumn(date_column, snapshot_date), config, keys
@@ -279,6 +284,60 @@ def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> SourceSummary
         last_snapshot=stats["last_snapshot"],
         has_duplicates=stats["repeated"],
     )
+
+
+def validity_unit(config: SCD2Config) -> str | None:
+    """Smallest step between two versions, or None if there is no limit.
+
+    Versions closer together could not be told apart, or would end before they start.
+    """
+    if config.validity_type == ValidityType.DATE:
+        return "day"
+    return "second" if config.validity_end == ValidityEnd.INCLUSIVE else None
+
+
+def _is_too_precise(timestamp: Column, config: SCD2Config) -> Column:
+    unit = validity_unit(config)
+    return f.lit(False) if unit is None else timestamp != f.date_trunc(unit, timestamp)
+
+
+def too_precise_message(config: SCD2Config) -> str:
+    if config.validity_type == ValidityType.DATE:
+        return (
+            f"{config.date_column} has a time of day, but validity_type is 'date'. "
+            "Convert it to a date, or use validity_type 'timestamp'"
+        )
+    return (
+        f"{config.date_column} has fractions of a second, but validity_end 'inclusive' "
+        "ends versions one second before the next. Truncate it to seconds, or use "
+        "validity_end 'exclusive'"
+    )
+
+
+def _too_precise_error(config: SCD2Config) -> DataValidationError:
+    return DataValidationError(too_precise_message(config))
+
+
+def validate_precision(df: DataFrame, config: SCD2Config) -> None:
+    """Reject dates that the validity columns cannot hold exactly."""
+    if (
+        validity_unit(config) is not None
+        and not df.filter(_is_too_precise(col(config.date_column), config)).isEmpty()
+    ):
+        raise _too_precise_error(config)
+
+
+def fixed_snapshot_date(
+    schema: StructType, config: SCD2Config, source: SourceSummary
+) -> Column:
+    """The snapshot date as a timestamp, with the value that was validated.
+
+    Spark evaluates current_timestamp() again in every query. A later value than the
+    validated one would look like a second snapshot, closing and reopening every key.
+    """
+    if source.first_snapshot == source.last_snapshot:
+        return f.timestamp_micros(f.lit(source.last_snapshot))
+    return timestamp_expression(schema, config.date_column)
 
 
 def _reject_conflicting_rows(
@@ -318,6 +377,63 @@ def validate_target(
         raise DataValidationError(f"Target DataFrame is missing columns: {missing}")
     _validate_target_open_end_date(df_tgt, config)
 
+    _validate_target_versions(df_tgt, config)
+
+
+def _validate_target_versions(df_tgt: DataFrame, config: SCD2Config) -> None:
+    """Reject several active versions per key, or versions that end the other way.
+
+    A closed version that was not deleted ends where the next one starts. If that
+    never holds, but always misses by one day or second, the target was written with
+    another validity_end.
+    """
+    names = config.scd_columns
+    active = is_active(config)
+    valid_from, valid_until = col(names.valid_from), col(names.valid_until)
+    if names.delete_flag in df_tgt.columns:
+        deleted = f.coalesce(col(names.delete_flag), f.lit(False))
+    else:
+        # A target passed to transform() may lack the flag; then the reason is unknown.
+        deleted = f.lit(config.source_type == SourceType.FULL)
+    last_end = f.col("_loadx_closed.valid_until")
+    was_replaced = ~f.col("_loadx_closed.deleted")
+    other_end = _shift(
+        last_end,
+        1 if config.validity_end == ValidityEnd.EXCLUSIVE else -1,
+        by_days=config.validity_type == ValidityType.DATE
+        or stores_dates(df_tgt, config),
+    )
+    versions = df_tgt.groupBy(*cols(config.business_keys)).agg(
+        f.count(f.when(active, True)).alias("_loadx_active_rows"),
+        f.max(f.when(active, valid_from)).alias("_loadx_active_from"),
+        f.max(
+            f.when(
+                ~active,
+                f.struct(valid_until.alias("valid_until"), deleted.alias("deleted")),
+            )
+        ).alias("_loadx_closed"),
+    )
+    active_from = f.col("_loadx_active_from")
+    stats = versions.agg(
+        f.max(f.col("_loadx_active_rows")).alias("active_rows"),
+        f.count(f.when(was_replaced & (last_end == active_from), True)).alias("same"),
+        f.count(f.when(was_replaced & (other_end == active_from), True)).alias("other"),
+    ).first()
+    if stats is None:
+        return
+    if (stats["active_rows"] or 0) > 1:
+        raise _duplicate_active_error(df_tgt, config)
+    if stats["other"] and not stats["same"]:
+        raise DataValidationError(
+            f"Versions in the target do not end the way validity_end "
+            f"{config.validity_end.value!r} says. Use the validity_end the target was "
+            "written with."
+        )
+
+
+def _duplicate_active_error(
+    df_tgt: DataFrame, config: SCD2Config
+) -> DataValidationError:
     count_column = temporary_column(config.business_keys, "_validation_count")
     duplicated = (
         active_target_rows(df_tgt, config)
@@ -328,11 +444,10 @@ def validate_target(
         .limit(MAX_REPORTED_CONFLICTS)
         .collect()
     )
-    if duplicated:
-        raise DataValidationError(
-            "Target has more than one active record for business key(s) "
-            f"{[r.asDict() for r in duplicated]}"
-        )
+    return DataValidationError(
+        "Target has more than one active record for business key(s) "
+        f"{[r.asDict() for r in duplicated]}"
+    )
 
 
 def _validate_target_open_end_date(df_tgt: DataFrame, config: SCD2Config) -> None:
@@ -422,6 +537,108 @@ def open_end_timestamp(config: SCD2Config) -> Column:
 
 def is_active(config: SCD2Config) -> Column:
     return col(config.scd_columns.valid_until).eqNullSafe(open_end_timestamp(config))
+
+
+def has_default_validity(config: SCD2Config) -> bool:
+    return (
+        config.validity_type == ValidityType.TIMESTAMP
+        and config.validity_end == ValidityEnd.EXCLUSIVE
+    )
+
+
+def read_validity(df_tgt: DataFrame, config: SCD2Config) -> DataFrame:
+    """Convert a target's validity columns to the form the pipeline works with.
+
+    There, both are timestamps and a version ends exactly when the next one starts.
+    `write_validity` is the inverse.
+    """
+    names = config.scd_columns
+    # validate_target reports missing columns.
+    if has_default_validity(config) or not {
+        names.valid_from,
+        names.valid_until,
+    } <= set(df_tgt.columns):
+        return df_tgt
+    for name in (names.valid_from, names.valid_until):
+        data_type = df_tgt.schema[name].dataType
+        supported = (
+            (DateType,)
+            if config.validity_type == ValidityType.DATE
+            else (TimestampType, TimestampNTZType)
+        )
+        if not isinstance(data_type, supported):
+            raise DataValidationError(
+                f"Target column {name} is a {data_type.simpleString()}, but "
+                f"validity_type is {config.validity_type.value!r}. Use the "
+                "validity_type the target was written with."
+            )
+    valid_until = col(names.valid_until)
+    open_end = open_end_timestamp(config)
+    next_start = (
+        _shift(valid_until, 1, by_days=config.validity_type == ValidityType.DATE)
+        if config.validity_end == ValidityEnd.INCLUSIVE
+        else valid_until
+    )
+    return df_tgt.withColumn(
+        names.valid_until,
+        f.when(
+            valid_until.eqNullSafe(open_end.cast(_stored_type(config))), open_end
+        ).otherwise(next_start.cast(TimestampType())),
+    ).withColumn(names.valid_from, col(names.valid_from).cast(TimestampType()))
+
+
+def write_validity(changes: DataFrame, config: SCD2Config) -> DataFrame:
+    """Convert the validity columns to the configured type and end convention."""
+    if has_default_validity(config):
+        return changes
+    names = config.scd_columns
+    stored_type = _stored_type(config)
+    valid_until = col(names.valid_until).cast(stored_type)
+    if config.validity_end == ValidityEnd.INCLUSIVE:
+        by_days = config.validity_type == ValidityType.DATE
+        valid_until = f.when(is_active(config), valid_until).otherwise(
+            _shift(valid_until, -1, by_days=by_days)
+        )
+    return changes.withColumn(names.valid_until, valid_until).withColumn(
+        names.valid_from, col(names.valid_from).cast(stored_type)
+    )
+
+
+def _stored_type(config: SCD2Config) -> DateType | TimestampType:
+    # Not the name "timestamp", which a session setting can turn into timestamp_ntz.
+    return DateType() if config.validity_type == ValidityType.DATE else TimestampType()
+
+
+def stores_dates(df_tgt: DataFrame, config: SCD2Config) -> bool:
+    names = config.scd_columns
+    return any(
+        field.name in (names.valid_from, names.valid_until)
+        and isinstance(field.dataType, DateType)
+        for field in df_tgt.schema.fields
+    )
+
+
+def validate_date_target(df: DataFrame, df_tgt: DataFrame, config: SCD2Config) -> None:
+    """Reject times of day that a target with date columns would lose.
+
+    Whole dates are fine there, even with validity_type "timestamp". Other
+    combinations of target and configuration are left to `read_validity`.
+    """
+    if has_default_validity(config) and stores_dates(df_tgt, config):
+        date = col(config.date_column)
+        if not df.filter(date != f.date_trunc("day", date)).isEmpty():
+            raise DataValidationError(
+                f"{config.date_column} has a time of day, but the target stores "
+                "validity dates without one. Convert it to a date and use "
+                "validity_type 'date'."
+            )
+
+
+def _shift(value: Column, units: int, *, by_days: bool) -> Column:
+    """Move a date by days, or a timestamp by seconds."""
+    if by_days:
+        return f.date_add(value, units)
+    return value + f.expr(f"INTERVAL '{units}' SECOND")
 
 
 def temporary_column(columns: list[str], prefix: str) -> str:
@@ -816,6 +1033,7 @@ def build_changes(
     """Turn dated rows marked with `COL_DELETED` into merge operations.
 
     A row with `COL_DELETED` set closes the version before it and is not output.
+    `df_tgt` must come from `read_validity`.
     """
     window = Window.partitionBy(*cols(config.business_keys)).orderBy(
         col(config.date_column)
@@ -826,4 +1044,4 @@ def build_changes(
     changes = finalize_output(df, config)
     if df_tgt is not None and config.enable_latest_record_flag:
         changes = clear_previous_latest_flags(changes, df_tgt, config)
-    return changes
+    return write_validity(changes, config)

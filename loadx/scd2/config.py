@@ -3,14 +3,38 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, TypeVar
 
 from loadx.exceptions import ConfigurationError
+
+E = TypeVar("E", bound=StrEnum)
 
 
 class SourceType(StrEnum):
     FULL = "full"
     INCREMENTAL = "incremental"
+
+
+class ValidityType(StrEnum):
+    """Type of the `valid_from` and `valid_until` columns."""
+
+    TIMESTAMP = "timestamp"
+    DATE = "date"
+
+
+class ValidityEnd(StrEnum):
+    """Where a closed version ends, stored in `valid_until`.
+
+    Attributes:
+        EXCLUSIVE: At the next version's `valid_from`, so the two overlap. A version
+            covers `valid_from <= t AND t < valid_until`.
+        INCLUSIVE: One second before it for timestamps and one day before it for
+            dates, so they do not overlap. A version covers
+            `t BETWEEN valid_from AND valid_until`.
+    """
+
+    EXCLUSIVE = "exclusive"
+    INCLUSIVE = "inclusive"
 
 
 # Constants
@@ -41,6 +65,7 @@ SQL_COLUMNS = {
     "loadx_deleted_next",
     "loadx_is_change",
     "loadx_new_hash",
+    "loadx_one",
     "loadx_old_hash",
 }
 
@@ -117,6 +142,16 @@ class SCD2ColumnNames:
         return [getattr(self, f.name) for f in fields(self)]
 
 
+def _parse(enum: type[E], name: str, value: str) -> E:
+    try:
+        return enum(value)
+    except ValueError:
+        valid = [member.value for member in enum]
+        raise ConfigurationError(
+            f"{name} must be one of {valid}, got {value!r}"
+        ) from None
+
+
 @dataclass
 class SCD2Config:
     """Configuration for SCD2 processing."""
@@ -130,6 +165,8 @@ class SCD2Config:
     enable_latest_record_flag: bool = False
     source_type: SourceType = SourceType.FULL
     max_delete_fraction: float | None = None
+    validity_type: ValidityType = ValidityType.TIMESTAMP
+    validity_end: ValidityEnd = ValidityEnd.EXCLUSIVE
 
     def __post_init__(self) -> None:
         """Initialize default values for optional fields."""
@@ -150,6 +187,8 @@ class SCD2Config:
         enable_latest_record_flag: bool = False,
         source_type: SourceType = SourceType.FULL,
         max_delete_fraction: float | None = None,
+        validity_type: ValidityType | str = ValidityType.TIMESTAMP,
+        validity_end: ValidityEnd | str = ValidityEnd.EXCLUSIVE,
     ) -> SCD2Config:
         """Create an SCD2Config instance with coercion and defaults applied.
 
@@ -173,6 +212,11 @@ class SCD2Config:
                 entirely for ``"incremental"`` sources.
             max_delete_fraction: Largest share of keys that may disappear between
                 one snapshot and the next, or None for no limit.
+            validity_type: Whether `valid_from` and `valid_until` are stored as
+                ``"timestamp"`` or ``"date"``.
+            validity_end: ``"exclusive"`` when a closed version's `valid_until` equals
+                the next version's `valid_from`, ``"inclusive"`` when it is one second
+                earlier for timestamps and one day earlier for dates.
         """
         if isinstance(business_keys, str):
             business_keys = [business_keys]
@@ -195,4 +239,6 @@ class SCD2Config:
             enable_latest_record_flag=enable_latest_record_flag,
             source_type=source_type,
             max_delete_fraction=max_delete_fraction,
+            validity_type=_parse(ValidityType, "validity_type", validity_type),
+            validity_end=_parse(ValidityEnd, "validity_end", validity_end),
         )

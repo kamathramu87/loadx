@@ -349,3 +349,40 @@ def test_restoring_the_table_allows_older_snapshots(spark, table):
         (1, "C", True),
         (2, "B", True),
     ]
+
+
+@pytest.mark.parametrize("use_sql", [False, True])
+@pytest.mark.parametrize("validity_type", ["timestamp", "date"])
+@pytest.mark.parametrize("validity_end", ["exclusive", "inclusive"])
+def test_changed_snapshot_with_validity_options(
+    spark, table, use_sql, validity_type, validity_end
+):
+    options = {"validity_type": validity_type, "validity_end": validity_end}
+
+    def load(day, rows):
+        load_scd2(spark, snapshot(spark, day, rows), table, use_sql, **options)
+
+    day5 = [(1, "Berlin"), (2, "Paris")]
+    load(1, [(1, "London"), (2, "Paris"), (3, "Oslo")])
+    load(5, day5)
+    before = state(spark, table, "city")
+    load(5, day5)
+    assert state(spark, table, "city") == before
+    with pytest.raises(Exception, match="already loaded"):
+        load(5, [(1, "Berlin"), (2, "Rome")])
+    with pytest.raises(Exception, match="already loaded"):
+        load(5, [*day5, (3, "Oslo")])
+    assert state(spark, table, "city") == before
+
+
+def test_max_delete_fraction_with_validity_options(spark, table):
+    options = {
+        "validity_type": "date",
+        "validity_end": "inclusive",
+        "max_delete_fraction": 0.5,
+    }
+    load_scd2(spark, snapshot(spark, 1, [(1, "A"), (2, "B")]), table, **options)
+    with pytest.raises(DataValidationError, match="lacks 2 of the 2 keys"):
+        load_scd2(spark, snapshot(spark, 2, [(3, "C")]), table, **options)
+    load_scd2(spark, snapshot(spark, 2, [(1, "A")]), table, **options)
+    assert [r[0] for r in state(spark, table, "city") if r[2]] == [1]
