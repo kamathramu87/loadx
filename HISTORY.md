@@ -1,8 +1,15 @@
 Changelog
 =========
 
-Unreleased
-----------
+0.4.0 (2026-12-30)
+------------------
+
+- **Check before upgrading:** loads now stop with an error in some cases that used to
+  finish and store wrong or incomplete data. The main ones are values that do not fit the
+  table's column types, a time of day for a date column, and an SCD2 snapshot sent again
+  with different rows for a date that already started versions. See
+  [common problems](https://kamathramu87.github.io/loadx/reference/common-problems/) for
+  the fixes. Generate SQL scripts again to get the new checks.
 
 - Fix SCD2 loads that swapped the values of struct fields in existing versions when the
   source had the fields in another order. All loaders that compare rows now match them by

@@ -92,10 +92,6 @@ Use the same names for every load. A plain dict works too. See
 
 ## Dates, timestamps and overlap
 
-!!! info "Not in version 0.3.0"
-
-    `validity_type` and `validity_end` come with the next release.
-
 Two options control `valid_from` and `valid_until`. For a row that changed on 1 March, the old
 version ends at:
 
