@@ -185,12 +185,12 @@ target table. See [Generate SQL](docs/index.md#generate-sql) for the limits.
 
 ### Databricks bundle integration job
 
-The Databricks Asset Bundle in `databricks.yml` builds this checkout into a wheel
-and deploys the `scd2_integration` job. Its serverless notebook installs that wheel
-with `--no-deps` (Databricks supplies Spark), restarts Python, and tests every loader
-against real Delta tables: SCD2, SCD1, overwrite, generated SQL and CDC. It does not
-invoke pytest or import the source checkout. All scenarios run even if one fails, and
-any failure then fails the job.
+The Databricks Asset Bundle in `databricks.yml` builds this checkout into a wheel and
+deploys the `loadx-integration` job (bundle key `scd2_integration`). Its serverless
+notebook installs that wheel with `--no-deps` (Databricks supplies Spark), restarts
+Python, and tests every loader against real Delta tables: SCD2, SCD1, overwrite,
+generated SQL and CDC. It does not invoke pytest or import the source checkout. All
+scenarios run even if one fails, and any failure then fails the job.
 
 The notebook header selects serverless environment version 5, because version 1 has
 Python 3.10 and loadx needs 3.11.

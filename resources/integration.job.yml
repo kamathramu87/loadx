@@ -1,14 +1,16 @@
 resources:
   jobs:
+    # Covers every loader. The key keeps its first name, because renaming it would delete
+    # the job in Databricks, with its run history, and create a new one.
     scd2_integration:
-      name: loadx-scd2-integration
+      name: loadx-integration
       max_concurrent_runs: 1
       tasks:
-        - task_key: scd2_delta_checks
+        - task_key: delta_checks
           # No cluster definition: use Databricks serverless notebook compute.
           # The notebook's header sets the serverless environment version.
           notebook_task:
-            notebook_path: ../notebooks/test_scd2_delta.py
+            notebook_path: ../notebooks/test_integration.py
             base_parameters:
               wheel_dir: ${workspace.file_path}/dist/bundle
               test_schema: ${var.test_schema}

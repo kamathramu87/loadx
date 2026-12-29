@@ -2,7 +2,7 @@ bundle:
   name: loadx-integration
 
 include:
-  - resources/scd2_integration.job.yml
+  - resources/integration.job.yml
 
 variables:
   test_schema:

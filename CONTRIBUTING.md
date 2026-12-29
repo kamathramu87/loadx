@@ -4,7 +4,7 @@
 
 The `Databricks integration` workflow deploys the bundle's `free` target to a
 [Databricks Free Edition](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations)
-workspace and runs the `scd2_integration` job there. It starts by itself when a merge to
+workspace and runs the `loadx-integration` job there. It starts by itself when a merge to
 `main` changes the library, the test notebook or the bundle, and you can also start it
 from the Actions tab. Pull requests do not start it: they must not receive the
 credentials, and Free Edition stops compute for the day once its quota is used. Check
