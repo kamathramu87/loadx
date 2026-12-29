@@ -1,4 +1,9 @@
-# loadx
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kamathramu87/loadx/main/docs/assets/logo/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/kamathramu87/loadx/main/docs/assets/logo/logo-light.svg" alt="loadx" height="64">
+  </picture>
+</h1>
 
 **Load dimension tables with PySpark.** Hand loadx a DataFrame and a key. It creates the
 Delta table, works out what changed and merges it.
