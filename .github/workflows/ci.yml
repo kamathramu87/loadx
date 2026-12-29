@@ -14,9 +14,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Minimum supported (requires-python) and a newer version.
-        python-version: ["3.11", "3.13"]
-    name: test (python ${{ matrix.python-version }})
+        include:
+          # Minimum supported Python (requires-python) and a newer version.
+          - {python-version: "3.11", spark: "3", test: test}
+          - {python-version: "3.13", spark: "3", test: test}
+          - {python-version: "3.13", spark: "4", test: test-spark4}
+    name: test (python ${{ matrix.python-version }}, spark ${{ matrix.spark }})
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       UV_PYTHON: ${{ matrix.python-version }}
@@ -48,7 +51,7 @@ jobs:
         run: make check
 
       - name: Run tests
-        run: make test
+        run: make ${{ matrix.test }}
 
   # Branch protection requires a check named "test"; matrix jobs report under
   # per-version names, so this job aggregates them into that single check.

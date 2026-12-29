@@ -19,6 +19,11 @@ test: ## Test the code with pytest.
 	@echo "🚀 Testing code: Running pytest"
 	@uv run pytest -n auto --maxprocesses 4 --dist worksteal --cov --cov-config=pyproject.toml --cov-report=xml
 
+.PHONY: test-spark4
+test-spark4: ## Test the code with PySpark 4, in an environment of its own.
+	@echo "🚀 Testing code on PySpark 4: Running pytest"
+	@UV_PROJECT_ENVIRONMENT=.venv-spark4 uv run --no-group spark3 --group spark4 pytest -n auto --maxprocesses 4 --dist worksteal
+
 .PHONY: build
 build: clean-build ## Build wheel and sdist files using uv.
 	@echo "🚀 Creating wheel and sdist files"

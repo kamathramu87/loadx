@@ -30,11 +30,15 @@ poetry add loadx
 If Poetry reports that loadx is forbidden, limit your project's Python version to below 4,
 for example `requires-python = ">=3.11,<4"`.
 
-In a Databricks notebook, run this in its own cell:
+In a Databricks notebook, run this in its own cell. Databricks provides Spark, and
+`--no-deps` keeps pip from installing another version over it:
 
 ```python
-%pip install loadx
+%pip install --no-deps loadx
 ```
+
+loadx works with PySpark 3.5 (from 3.5.6) and 4. Outside Databricks, use the delta-spark
+release that matches your PySpark version. PySpark 4 needs Java 17 or later.
 
 The next release requires Python 3.11 or later; 0.1.1 also supports 3.9 and 3.10.
 
@@ -56,7 +60,7 @@ uv pip install "git+https://github.com/kamathramu87/loadx.git@main"
 poetry add "git+https://github.com/kamathramu87/loadx.git#main"
 ```
 
-In a Databricks notebook, use `%pip install` with the same address as pip.
+In a Databricks notebook, use `%pip install --no-deps` with the same address as pip.
 
 ## Quick start
 
