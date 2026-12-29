@@ -272,6 +272,12 @@ WHERE false"""  # -- all identifiers are quoted
             ("latest_snapshot < last_snapshot", "Source is older than the target"),
         ]
         step = -1 if self.is_inclusive else 1
+        # loadx_history has timestamps only, but the default reads the target itself.
+        by_days = (
+            str(self.stored_type == "DATE").lower()
+            if self.converts_validity
+            else "typeof(closed.valid_until) = 'date'"
+        )
         deleted = (
             f"coalesce({q(self.names.delete_flag)}, false)" if self.is_full else "false"
         )
@@ -315,7 +321,7 @@ loadx_target_versions AS (
     count_if(active_rows > 1) AS duplicated,
     count_if(NOT closed.deleted AND closed.valid_until = active_from) AS same_end,
     count_if(NOT closed.deleted AND active_from =
-      CASE WHEN typeof(closed.valid_until) = 'date' THEN date_add(closed.valid_until, {step})
+      CASE WHEN {by_days} THEN date_add(closed.valid_until, {step})
         ELSE closed.valid_until + INTERVAL '{step}' SECOND END) AS other_end
   FROM (
     SELECT
