@@ -1,8 +1,20 @@
 name: Databricks integration
 
-# Started by hand, because Databricks Free Edition has a daily compute quota. Only
-# people with write access can start it, and pull requests never receive the credentials.
+# Runs when a merge changes what the job tests, or when started by hand. Other merges
+# skip it, because Databricks Free Edition has a daily compute quota. Pull requests
+# never start it, so they never receive the credentials.
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - loadx/**
+      - notebooks/**
+      - resources/**
+      - databricks.yml
+      - pyproject.toml
+      - scripts/build_bundle_wheel.py
+      - .github/workflows/databricks.yml
   workflow_dispatch:
 
 permissions:
