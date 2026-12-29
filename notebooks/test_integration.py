@@ -453,7 +453,7 @@ def run_in_warehouse(statement, timeout_seconds=600):
     return (response.manifest and response.manifest.total_row_count) or 0
 
 
-def test_generated_sql(new_table, incremental, execute):
+def test_generated_sql(new_table, incremental, execute, **validity):
     """The script must write the same rows as load(), which runs beside it.
 
     `execute` runs one SQL statement and returns its row count.
@@ -463,6 +463,7 @@ def test_generated_sql(new_table, incremental, execute):
         "business_keys": "id",
         "source_type": SourceType.INCREMENTAL if incremental else SourceType.FULL,
         "enable_latest_record_flag": True,
+        **validity,
     }
 
     def script(day, rows):
@@ -665,6 +666,16 @@ for engine, execute in sql_engines.items():
         scenarios[
             f"Generated SQL in {engine} matches load(): incremental={incremental}"
         ] = partial(test_generated_sql, incremental=incremental, execute=execute)
+    for validity_type in ("timestamp", "date"):
+        scenarios[
+            f"Generated SQL in {engine} matches load(): inclusive {validity_type}s"
+        ] = partial(
+            test_generated_sql,
+            incremental=False,
+            execute=execute,
+            validity_type=validity_type,
+            validity_end="inclusive",
+        )
 scenarios["CDC without history"] = test_cdc_scd1
 scenarios["CDC with history, after a snapshot"] = test_cdc_scd2
 scenarios["CDC from Delta change data feed"] = test_cdc_from_delta_change_data_feed

@@ -1,6 +1,17 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+- Add `validity_type` and `validity_end` to `SCD2Loader`, `CDCLoader.load_scd2()` and
+  `generate_scd2_sql()`. `valid_from` and `valid_until` can be dates instead of timestamps,
+  and a version can end one day or one second before the next one starts. The defaults keep
+  the current behaviour.
+- Fix SCD2 loads whose snapshot date is `current_timestamp()`. Spark calculated a new time
+  after the checks, so with full snapshots an unchanged row could be marked as deleted and
+  added again.
+
 0.3.0 (2026-12-29)
 ------------------
 

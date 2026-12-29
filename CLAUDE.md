@@ -93,7 +93,7 @@ SCD2Loader.transform()
       → transforms.validate_required_columns() # Business keys and date column exist
       → transforms.validate_source_columns()  # Reserved names, ignore/non_copy columns exist
       → transforms.validate_source_rows()     # Empty source, bad dates, null keys, conflicting rows per key + date
-      → transforms.timestamp_expression()     # Cast date column to TimestampType
+      → transforms.fixed_snapshot_date()      # Cast date column to TimestampType; one snapshot becomes a literal
       → transforms.prepare_source_data()      # Add placeholder SCD2 columns
       → transforms.validate_target()          # Target columns, one active row per key (if target)
       → transforms.handle_incremental_load()  # Merge active target rows (if target)
@@ -122,6 +122,7 @@ SCD2Loader.load()
 - **SCD2 column names are configurable** via `SCD2ColumnNames` dataclass — all output column names can be overridden.
 - **`ignore_columns`**: List of column names excluded from hash calculations (e.g., audit timestamps that shouldn't trigger SCD2 changes).
 - **`OPEN_END_DATE`** = `9999-12-31` marks currently active records. `open_end_date=None` is also supported, so comparisons against it must be null-safe. Use `transforms.open_end_timestamp()` rather than `f.lit(open_end_date)`, which depends on the Python process time zone.
+- **Validity columns**: `validity_type` (`timestamp`/`date`) and `validity_end` (`exclusive`/`inclusive`) only change what is stored. The pipeline always works on timestamps where a version ends exactly when the next starts: `transforms.read_validity()` converts the target on the way in and `write_validity()` converts the changes on the way out. Source dates finer than a day or second are rejected so that this conversion is exact. `validate_target()` finds a changed `validity_end` from the versions themselves, so tables need no marker.
 - **`source_type`**: `full` detects deletions between snapshots; `incremental` skips that and omits `delete_flag` from the output.
 - **New columns**: `add_new_columns=True` adds missing top-level source columns with `ALTER TABLE`, after all validation has run against the target plus empty columns (`utils/delta.with_empty_columns`). Columns are never dropped or retyped.
 - **Delta loads**: The latest snapshot date is stored in the table property `loadx.last_snapshot_micros`, because a load without changes leaves no other trace of its date. Writers to one dimension must be serialized because the transformation reads the target before the atomic merge.

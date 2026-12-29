@@ -97,6 +97,18 @@ OPTIONS = {
         },
         "enable_latest_record_flag": True,
     },
+    "dates": {"validity_type": "date"},
+    "dates_with_inclusive_end": {
+        "validity_type": "date",
+        "validity_end": "inclusive",
+        "open_end_date": datetime(9999, 12, 31, 23, 59, 59),
+        "enable_latest_record_flag": True,
+    },
+    "timestamps_with_inclusive_end": {
+        "validity_end": "inclusive",
+        "open_end_date": None,
+        "enable_latest_record_flag": True,
+    },
 }
 
 
@@ -175,6 +187,54 @@ def test_duplicate_active_target_rows_are_rejected(spark, dimension):
     spark.sql(f"INSERT INTO {dim.actual} SELECT * FROM {dim.actual}")
     with pytest.raises(Exception, match="more than one active row"):
         dim.run_sql([row(1, "A", 2)])
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"validity_type": "date"}, "has a time of day"),
+        ({"validity_end": "inclusive"}, "has fractions of a second"),
+    ],
+)
+def test_too_precise_dates_are_rejected(dimension, options, message):
+    with pytest.raises(Exception, match=message):
+        dimension(**options).run_sql([(1, "A", 1.0, NOTED, "2024-01-01 10:00:00.5")])
+
+
+def test_changed_validity_type_is_rejected(dimension):
+    dim = dimension()
+    dim.run_sql([row(1, "A", 1)])
+    dim.options["validity_type"] = "date"
+    with pytest.raises(Exception, match="Target has another type than date"):
+        dim.run_sql([row(1, "A", 2)])
+
+
+@pytest.mark.parametrize("validity_type", ["timestamp", "date"])
+@pytest.mark.parametrize("source_type", list(SourceType))
+@pytest.mark.parametrize("first", ["exclusive", "inclusive"])
+def test_changed_validity_end_is_rejected(dimension, validity_type, source_type, first):
+    dim = dimension(
+        validity_type=validity_type, source_type=source_type, validity_end=first
+    )
+    dim.run_sql([row(1, "A", 1), row(2, "B", 1)])
+    # A deletion says nothing about where the next version starts.
+    dim.run_sql([row(2, "B", 4)])
+    dim.run_sql([row(1, "A", 5), row(2, "C", 5)])
+    batch = [row(1, "A", 6), row(2, "D", 6)]
+    dim.options["validity_end"] = ({"exclusive", "inclusive"} - {first}).pop()
+    with pytest.raises(Exception, match="do not end the way validity_end"):
+        dim.run_sql(batch)
+    dim.options["validity_end"] = first
+    dim.run_sql(batch)
+
+
+def test_date_target_accepts_default_options_for_whole_dates(dimension):
+    dim = dimension(validity_type="date")
+    dim.run_sql([row(1, "A", 1)])
+    del dim.options["validity_type"]
+    dim.run_sql([row(1, "B", 2)])
+    with pytest.raises(Exception, match="target stores dates"):
+        dim.run_sql([(1, "C", 1.0, NOTED, "2024-01-03 10:00:00")])
 
 
 @pytest.mark.parametrize("latest_flag", [False, True])
