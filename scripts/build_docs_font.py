@@ -17,6 +17,7 @@ Letters are centre lines, not outlines. A stroke is a list of segments in font u
 - ``("V", x, y)`` quarter curve that leaves vertically and arrives horizontally
 - ``("C", x1, y1, x2, y2, x, y)`` cubic curve
 """
+
 from __future__ import annotations
 
 import math

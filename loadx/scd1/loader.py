@@ -1,4 +1,5 @@
 """SCD1 (upsert) strategy: update rows in place and keep no history."""
+
 from __future__ import annotations
 
 import logging

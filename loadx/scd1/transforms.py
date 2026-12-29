@@ -1,4 +1,5 @@
 """Validation and preparation of SCD1 source and target data."""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any

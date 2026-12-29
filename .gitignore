@@ -136,3 +136,6 @@ dmypy.json
 
 # Databricks bundle deployment state
 .databricks/
+
+# Package lists written by `make audit`
+.audit/

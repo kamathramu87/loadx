@@ -1,4 +1,5 @@
 """Build one wheel for bundle deployment without retaining older versions."""
+
 # ruff: noqa: S603 -- executes only the fixed build command below
 from __future__ import annotations
 

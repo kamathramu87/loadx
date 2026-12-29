@@ -23,6 +23,9 @@ uv run pytest tests/test_scd2_loader.py::TestSCD2Load::test_initial_load -v
 # All quality checks (uv lock, pre-commit, mypy, deptry)
 make check
 
+# Check the locked dependencies for known vulnerabilities
+make audit
+
 # Build package
 make build
 

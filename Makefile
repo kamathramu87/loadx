@@ -14,6 +14,15 @@ check: ## Run code quality tools.
 	@echo "🚀 Checking for dependency issues: Running deptry"
 	@uv run deptry .
 
+.PHONY: audit
+audit: ## Check the locked dependencies for known vulnerabilities, with PySpark 3.5 and 4.
+	@echo "🚀 Checking dependencies for known vulnerabilities: Running pip-audit"
+	@mkdir -p .audit
+	@uv export --quiet --locked --no-emit-project --all-groups --no-group spark4 --output-file .audit/spark3.txt
+	@uv export --quiet --locked --no-emit-project --all-groups --no-group spark3 --output-file .audit/spark4.txt
+	@uv tool run --from 'pip-audit>=2.9,<3' pip-audit --strict --disable-pip --require-hashes -r .audit/spark3.txt
+	@uv tool run --from 'pip-audit>=2.9,<3' pip-audit --strict --disable-pip --require-hashes -r .audit/spark4.txt
+
 .PHONY: test
 test: ## Test the code with pytest.
 	@echo "🚀 Testing code: Running pytest"

@@ -3,6 +3,7 @@
 The script gives the same table as `SCD2Loader.load()`. Reserved column names from
 `config.py` are reused inside the query, so the same source columns are rejected.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -169,9 +170,11 @@ class _SqlBuilder:
     def _column_list(self, date_expression: str | None = None) -> str:
         """Source columns in order, optionally with a new value for the date."""
         return ", ".join(
-            f"{date_expression} AS {self.date}"
-            if date_expression and c == self.config.date_column
-            else q(c)
+            (
+                f"{date_expression} AS {self.date}"
+                if date_expression and c == self.config.date_column
+                else q(c)
+            )
             for c in self.columns
         )
 
@@ -397,9 +400,11 @@ WHERE {q(latest)} AND NOT ({self.is_active})"""  # noqa: S608 -- all identifiers
         row_hash = q(self.names.row_hash)
         source_columns = ", ".join(f"s.{q(c)}" for c in self.columns)
         target_columns = ", ".join(
-            f"b.last_valid_from AS {self.date}"
-            if c == self.config.date_column
-            else f"t.{q(c)}"
+            (
+                f"b.last_valid_from AS {self.date}"
+                if c == self.config.date_column
+                else f"t.{q(c)}"
+            )
             for c in self.columns
         )
         by_key = f"PARTITION BY {self.keys} ORDER BY {self.date}"

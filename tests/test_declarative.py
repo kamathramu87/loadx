@@ -1,4 +1,5 @@
 """loadx.table: declarations, and loads against real local Delta tables."""
+
 from __future__ import annotations
 
 import pytest

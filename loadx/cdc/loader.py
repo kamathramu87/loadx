@@ -1,4 +1,5 @@
 """Change feed (CDC) strategy: apply insert, update and delete records."""
+
 from __future__ import annotations
 
 import logging

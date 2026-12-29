@@ -1,4 +1,5 @@
 """Delta table helpers shared by the load strategies."""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

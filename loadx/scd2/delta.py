@@ -1,4 +1,5 @@
 """Delta persistence for the operation rows produced by the SCD2 transformer."""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
