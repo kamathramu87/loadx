@@ -24,12 +24,15 @@ By default, a version is valid from `valid_from` up to, but not including, `vali
 WHERE valid_from <= '2024-01-01' AND valid_until > '2024-01-01'
 ```
 
-With `validity_overlap=False`, `valid_until` is the last day or second of the version, so
+With `validity_end="inclusive"`, `valid_until` is the last day or second of the version, so
 include it:
 
 ```sql
 WHERE '2024-01-01' BETWEEN valid_from AND valid_until
 ```
+
+Inclusive timestamps leave the last second before a change uncovered: `23:59:59.5` matches no
+version. Look up whole seconds, or keep the exclusive end.
 
 ## Other names
 

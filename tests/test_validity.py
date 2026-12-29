@@ -1,4 +1,4 @@
-"""validity_type and validity_overlap against real local Delta tables."""
+"""validity_type and validity_end against real local Delta tables."""
 
 from __future__ import annotations
 
@@ -14,14 +14,14 @@ from loadx.exceptions import (
 )
 
 DATE = {"validity_type": "date"}
-NO_OVERLAP = {"validity_overlap": False}
-DATE_NO_OVERLAP = {**DATE, **NO_OVERLAP}
+INCLUSIVE = {"validity_end": "inclusive"}
+DATE_INCLUSIVE = {**DATE, **INCLUSIVE}
 OPEN = "9999-12-31"
 MODES = {
     "timestamps": {},
-    "timestamps_without_overlap": NO_OVERLAP,
+    "timestamps_with_inclusive_end": INCLUSIVE,
     "dates": DATE,
-    "dates_without_overlap": DATE_NO_OVERLAP,
+    "dates_with_inclusive_end": DATE_INCLUSIVE,
 }
 all_modes = pytest.mark.parametrize("options", MODES.values(), ids=MODES)
 
@@ -52,9 +52,9 @@ def history(df):
     ("options", "end", "column_type"),
     [
         ({}, "2024-03-01", "timestamp"),
-        (NO_OVERLAP, "2024-02-29 23:59:59", "timestamp"),
+        (INCLUSIVE, "2024-02-29 23:59:59", "timestamp"),
         (DATE, "2024-03-01", "date"),
-        ({"validity_type": ValidityType.DATE, **NO_OVERLAP}, "2024-02-29", "date"),
+        ({"validity_type": ValidityType.DATE, **INCLUSIVE}, "2024-02-29", "date"),
     ],
 )
 def test_end_of_a_changed_and_a_deleted_version(
@@ -79,11 +79,11 @@ def test_end_of_a_changed_and_a_deleted_version(
     assert history(at_once) == expected
 
 
-def test_times_of_day_without_overlap(spark, table):
+def test_times_of_day_with_inclusive_end(spark, table):
     loader = SCD2Loader(spark)
     for time, city in (("10:00:00", "A"), ("10:00:01", "B"), ("14:30:15", "C")):
         df = snapshot(spark, f"2024-01-01 {time}", (1, city))
-        loader.load(df, table, "id", **NO_OVERLAP)
+        loader.load(df, table, "id", **INCLUSIVE)
     assert history(spark.table(table)) == [
         (1, "A", "2024-01-01 10:00:00", "2024-01-01 10:00:00"),
         (1, "B", "2024-01-01 10:00:01", "2024-01-01 14:30:14"),
@@ -125,7 +125,7 @@ def test_late_snapshot_is_found_from_the_closed_versions(spark, options):
 
 @pytest.mark.parametrize("end", [None, datetime.max, datetime(2999, 1, 1)])
 def test_open_end_dates_with_date_columns(spark, table, end):
-    options = {**DATE_NO_OVERLAP, "open_end_date": end}
+    options = {**DATE_INCLUSIVE, "open_end_date": end}
     loader = SCD2Loader(spark)
     loader.load(
         snapshot(spark, "2024-01-01", (1, "A"), (2, "B")), table, "id", **options
@@ -145,8 +145,8 @@ def test_open_end_dates_with_date_columns(spark, table, end):
     ("options", "date", "message"),
     [
         (DATE, "2024-01-01 10:00:00", "has a time of day"),
-        (DATE_NO_OVERLAP, "2024-01-01 10:00:00", "has a time of day"),
-        (NO_OVERLAP, "2024-01-01 10:00:00.5", "has fractions of a second"),
+        (DATE_INCLUSIVE, "2024-01-01 10:00:00", "has a time of day"),
+        (INCLUSIVE, "2024-01-01 10:00:00.5", "has fractions of a second"),
     ],
 )
 def test_too_precise_dates_are_rejected(spark, table, options, date, message):
@@ -160,39 +160,84 @@ def test_too_precise_dates_are_rejected(spark, table, options, date, message):
 
 
 @pytest.mark.parametrize(
-    ("first", "second", "error"),
+    ("first", "second"),
     [
-        ({}, NO_OVERLAP, ConfigurationError),
-        (NO_OVERLAP, {}, ConfigurationError),
-        ({}, DATE, DataValidationError),
-        (DATE_NO_OVERLAP, NO_OVERLAP, DataValidationError),
+        ({}, INCLUSIVE),
+        (INCLUSIVE, {}),
+        ({}, DATE),
+        (DATE, INCLUSIVE),
+        (DATE, DATE_INCLUSIVE),
+        (DATE_INCLUSIVE, DATE),
+        (DATE_INCLUSIVE, {}),
+        (DATE_INCLUSIVE, INCLUSIVE),
     ],
 )
-def test_changing_the_setting_of_a_table_is_rejected(
-    spark, table, first, second, error
-):
+def test_changing_the_setting_of_a_table_is_rejected(spark, table, first, second):
     loader = SCD2Loader(spark)
-    loader.load(snapshot(spark, "2024-01-01", (1, "A")), table, "id", **first)
+    source = snapshot(spark, "2024-01-01", (1, "A")).union(
+        snapshot(spark, "2024-01-02", (1, "B"))
+    )
+    loader.load(source, table, "id", **first)
     before = history(spark.table(table))
-    with pytest.raises(error, match="validity_"):
-        loader.load(snapshot(spark, "2024-01-02", (1, "B")), table, "id", **second)
-    with pytest.raises(error, match="validity_"):
+    batch = snapshot(spark, "2024-01-03", (1, "C"))
+    with pytest.raises(DataValidationError, match="validity_"):
+        loader.load(batch, table, "id", **second)
+    with pytest.raises(DataValidationError, match="validity_"):
         CDCLoader(spark).load_scd2(
-            changes(spark, ("u", 1, "B", "2024-01-02")).withColumnRenamed(
-                "at", "snapshot_date"
-            ),
-            table,
-            "id",
-            "snapshot_date",
-            **second,
+            batch.selectExpr("'u' AS op", "*"), table, "id", "snapshot_date", **second
         )
     assert history(spark.table(table)) == before
 
 
-def test_unknown_validity_type_is_rejected(spark):
-    with pytest.raises(ConfigurationError, match="validity_type must be one of"):
+def test_date_target_with_default_options_keeps_working_for_whole_dates(spark, table):
+    """As before validity_type existed; only a lost time of day is an error."""
+    loader = SCD2Loader(spark)
+    loader.load(snapshot(spark, "2024-01-01", (1, "A")), table, "id", **DATE)
+    result = loader.load(snapshot(spark, "2024-01-02", (1, "B")), table, "id")
+    assert history(result) == [
+        (1, "A", "2024-01-01", "2024-01-02"),
+        (1, "B", "2024-01-02", OPEN),
+    ]
+    late = snapshot(spark, "2024-01-03 10:00:00", (1, "C"))
+    with pytest.raises(DataValidationError, match="has a time of day"):
+        loader.load(late, table, "id")
+    with pytest.raises(DataValidationError, match="has a time of day"):
+        CDCLoader(spark).load_scd2(
+            late.selectExpr("'u' AS op", "*"), table, "id", "snapshot_date"
+        )
+
+
+def test_one_day_gap_after_unknown_deletion_is_not_an_error(spark):
+    """Without delete_flag, transform() cannot tell a deletion from a replacement."""
+    loader = SCD2Loader(spark)
+    source = snapshot(spark, "2024-01-01", (1, "A"), (2, "B")).union(
+        snapshot(spark, "2024-01-04", (2, "B"))
+    )
+    source = source.union(snapshot(spark, "2024-01-05", (1, "A"), (2, "B")))
+    target = loader.transform(source, "id", **DATE).drop("upsert_flag", "delete_flag")
+    changes = loader.transform(
+        snapshot(spark, "2024-01-06", (1, "A"), (2, "B")), "id", df_tgt=target, **DATE
+    )
+    assert changes.isEmpty()
+
+
+def test_timestamp_type_ignores_the_session_preference(spark):
+    spark.conf.set("spark.sql.timestampType", "TIMESTAMP_NTZ")
+    try:
+        result = SCD2Loader(spark).transform(
+            snapshot(spark, "2024-01-01", (1, "A")), "id", **INCLUSIVE
+        )
+    finally:
+        spark.conf.unset("spark.sql.timestampType")
+    assert dict(result.dtypes)["valid_from"] == "timestamp"
+    assert dict(result.dtypes)["valid_until"] == "timestamp"
+
+
+@pytest.mark.parametrize("option", ["validity_type", "validity_end"])
+def test_unknown_values_are_rejected(spark, option):
+    with pytest.raises(ConfigurationError, match=f"{option} must be one of"):
         SCD2Loader(spark).transform(
-            snapshot(spark, "2024-01-01", (1, "A")), "id", validity_type="day"
+            snapshot(spark, "2024-01-01", (1, "A")), "id", **{option: False}
         )
 
 
@@ -200,9 +245,9 @@ def test_unknown_validity_type_is_rejected(spark):
     ("options", "ends"),
     [
         ({}, ("2024-01-02", "2024-01-05")),
-        (NO_OVERLAP, ("2024-01-01 23:59:59", "2024-01-04 23:59:59")),
+        (INCLUSIVE, ("2024-01-01 23:59:59", "2024-01-04 23:59:59")),
         (DATE, ("2024-01-02", "2024-01-05")),
-        (DATE_NO_OVERLAP, ("2024-01-01", "2024-01-04")),
+        (DATE_INCLUSIVE, ("2024-01-01", "2024-01-04")),
     ],
 )
 def test_change_feed(spark, table, options, ends):
@@ -235,7 +280,7 @@ def test_change_feed_with_times_stored_as_dates(spark, table):
         ("u", 1, "C", "2024-01-02 09:00:00"),
     ).selectExpr("*", "to_date(at) AS day")
     result = CDCLoader(spark).load_scd2(
-        feed, table, "id", ["day", "at"], **DATE_NO_OVERLAP
+        feed, table, "id", ["day", "at"], **DATE_INCLUSIVE
     )
     assert history(result) == [
         (1, "B", "2024-01-01", "2024-01-01"),

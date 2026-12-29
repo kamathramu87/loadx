@@ -3,9 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, TypeVar
 
 from loadx.exceptions import ConfigurationError
+
+E = TypeVar("E", bound=StrEnum)
 
 
 class SourceType(StrEnum):
@@ -18,6 +20,21 @@ class ValidityType(StrEnum):
 
     TIMESTAMP = "timestamp"
     DATE = "date"
+
+
+class ValidityEnd(StrEnum):
+    """Where a closed version ends, stored in `valid_until`.
+
+    Attributes:
+        EXCLUSIVE: At the next version's `valid_from`, so the two overlap. A version
+            covers `valid_from <= t AND t < valid_until`.
+        INCLUSIVE: One second before it for timestamps and one day before it for
+            dates, so they do not overlap. A version covers
+            `t BETWEEN valid_from AND valid_until`.
+    """
+
+    EXCLUSIVE = "exclusive"
+    INCLUSIVE = "inclusive"
 
 
 # Constants
@@ -114,6 +131,16 @@ class SCD2ColumnNames:
         return [getattr(self, f.name) for f in fields(self)]
 
 
+def _parse(enum: type[E], name: str, value: str) -> E:
+    try:
+        return enum(value)
+    except ValueError:
+        valid = [member.value for member in enum]
+        raise ConfigurationError(
+            f"{name} must be one of {valid}, got {value!r}"
+        ) from None
+
+
 @dataclass
 class SCD2Config:
     """Configuration for SCD2 processing."""
@@ -127,7 +154,7 @@ class SCD2Config:
     enable_latest_record_flag: bool = False
     source_type: SourceType = SourceType.FULL
     validity_type: ValidityType = ValidityType.TIMESTAMP
-    validity_overlap: bool = True
+    validity_end: ValidityEnd = ValidityEnd.EXCLUSIVE
 
     def __post_init__(self) -> None:
         """Initialize default values for optional fields."""
@@ -148,7 +175,7 @@ class SCD2Config:
         enable_latest_record_flag: bool = False,
         source_type: SourceType = SourceType.FULL,
         validity_type: ValidityType | str = ValidityType.TIMESTAMP,
-        validity_overlap: bool = True,
+        validity_end: ValidityEnd | str = ValidityEnd.EXCLUSIVE,
     ) -> SCD2Config:
         """Create an SCD2Config instance with coercion and defaults applied.
 
@@ -172,9 +199,9 @@ class SCD2Config:
                 entirely for ``"incremental"`` sources.
             validity_type: Whether `valid_from` and `valid_until` are stored as
                 ``"timestamp"`` or ``"date"``.
-            validity_overlap: When `True`, a closed version's `valid_until` equals the
-                next version's `valid_from`. When `False`, it is one second earlier
-                for timestamps and one day earlier for dates.
+            validity_end: ``"exclusive"`` when a closed version's `valid_until` equals
+                the next version's `valid_from`, ``"inclusive"`` when it is one second
+                earlier for timestamps and one day earlier for dates.
         """
         if isinstance(business_keys, str):
             business_keys = [business_keys]
@@ -187,14 +214,6 @@ class SCD2Config:
         else:
             resolved_scd_columns = scd_columns
 
-        try:
-            validity_type = ValidityType(validity_type)
-        except ValueError:
-            valid = [v.value for v in ValidityType]
-            raise ConfigurationError(
-                f"validity_type must be one of {valid}, got {validity_type!r}"
-            ) from None
-
         return SCD2Config(
             business_keys=business_keys,
             date_column=date_column,
@@ -204,6 +223,6 @@ class SCD2Config:
             scd_columns=resolved_scd_columns,
             enable_latest_record_flag=enable_latest_record_flag,
             source_type=source_type,
-            validity_type=validity_type,
-            validity_overlap=validity_overlap,
+            validity_type=_parse(ValidityType, "validity_type", validity_type),
+            validity_end=_parse(ValidityEnd, "validity_end", validity_end),
         )

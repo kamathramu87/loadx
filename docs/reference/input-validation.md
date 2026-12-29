@@ -25,7 +25,7 @@ them become `TimestampType`, in the snapshot column and in the validity dates. O
 Two strings for the same moment count as the same snapshot. Microseconds are kept. A naive
 `open_end_date` also uses the session time zone.
 
-`validity_type="date"` needs dates without a time of day, and `validity_overlap=False` with
+`validity_type="date"` needs dates without a time of day, and `validity_end="inclusive"` with
 timestamps needs [whole seconds](../load/scd2.md#dates-timestamps-and-overlap).
 
 ## Columns
@@ -40,7 +40,8 @@ timestamps needs [whole seconds](../load/scd2.md#dates-timestamps-and-overlap).
 ## Options
 
 `source_type` must be `"full"`, `"incremental"` or a `SourceType` member. `validity_type` must be
-`"timestamp"`, `"date"` or a `ValidityType` member.
+`"timestamp"`, `"date"` or a `ValidityType` member, and `validity_end` must be `"exclusive"`,
+`"inclusive"` or a `ValidityEnd` member.
 
 If you call `transform()` with a target, it must follow the
 [target contract](../guides/transform.md#target-contract).

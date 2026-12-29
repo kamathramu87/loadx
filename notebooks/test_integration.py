@@ -668,13 +668,13 @@ for engine, execute in sql_engines.items():
         ] = partial(test_generated_sql, incremental=incremental, execute=execute)
     for validity_type in ("timestamp", "date"):
         scenarios[
-            f"Generated SQL in {engine} matches load(): {validity_type}s without overlap"
+            f"Generated SQL in {engine} matches load(): inclusive {validity_type}s"
         ] = partial(
             test_generated_sql,
             incremental=False,
             execute=execute,
             validity_type=validity_type,
-            validity_overlap=False,
+            validity_end="inclusive",
         )
 scenarios["CDC without history"] = test_cdc_scd1
 scenarios["CDC with history, after a snapshot"] = test_cdc_scd2

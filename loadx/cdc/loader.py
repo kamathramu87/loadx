@@ -14,7 +14,7 @@ from loadx.cdc.config import (
 from loadx.cdc.delta import merge_latest
 from loadx.scd1.transforms import validate_target as validate_scd1_target
 from loadx.scd2 import transforms as t
-from loadx.scd2.config import OPEN_END_DATE, SCD2Config, ValidityType
+from loadx.scd2.config import OPEN_END_DATE, SCD2Config, ValidityEnd, ValidityType
 from loadx.scd2.delta import persist_changes, read_last_snapshot
 from loadx.utils.delta import (
     add_columns,
@@ -155,7 +155,7 @@ class CDCLoader:
         enable_latest_record_flag: bool = False,
         add_new_columns: bool = False,
         validity_type: ValidityType | str = ValidityType.TIMESTAMP,
-        validity_overlap: bool = True,
+        validity_end: ValidityEnd | str = ValidityEnd.EXCLUSIVE,
     ) -> DataFrame:
         """Apply changes to a table that keeps every version and return the table.
 
@@ -196,9 +196,9 @@ class CDCLoader:
             validity_type: ``"timestamp"`` or ``"date"``, the type of `valid_from` and
                 `valid_until`. With ``"date"``, the first sequence column must not
                 have a time of day.
-            validity_overlap: When `False`, a closed version ends one second (or one
-                day, for dates) before the next one starts, instead of at the same
-                moment. The first sequence column must then be in whole seconds.
+            validity_end: ``"exclusive"`` when a closed version ends where the next one
+                starts. ``"inclusive"`` when it ends one second earlier, or one day
+                for dates; the first sequence column must then be in whole seconds.
                 Use the same value for every load.
 
         Returns:
@@ -228,7 +228,7 @@ class CDCLoader:
             scd_columns=scd_columns,
             enable_latest_record_flag=enable_latest_record_flag,
             validity_type=validity_type,
-            validity_overlap=validity_overlap,
+            validity_end=validity_end,
         )
         t.validate_config(config)
         c.validate_columns(df_changes, feed)
@@ -252,9 +252,10 @@ class CDCLoader:
                     df_changes.select(*t.cols(source_columns)).schema, target.columns
                 )
                 target = with_empty_columns(target, added)
+            t.validate_date_target(changes, target, config)
             target = t.read_validity(target, config)
             t.validate_target(target, config, source_columns)
-            last_snapshot = read_last_snapshot(self.spark, target_table, config)
+            last_snapshot = read_last_snapshot(self.spark, target_table)
             rows = c.add_target_versions(
                 rows, target, config, source_columns, last_snapshot
             )

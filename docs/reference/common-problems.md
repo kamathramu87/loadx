@@ -15,7 +15,7 @@ cause and run the load again.
 | `contains a value that cannot be parsed as a timestamp` | The date is a string in a format such as `31/01/2024`. | Parse it first: `f.to_date("snapshot_date", "dd/MM/yyyy")`. |
 | A corrected row does not appear, and there is no error | Rows dated on or before the latest `valid_from` in the table are ignored. | Send the correction with a later snapshot date. |
 | `has a time of day, but validity_type is 'date'` | Two snapshots on one day would get the same `valid_from`. | Pass whole dates: `df.withColumn("snapshot_date", f.to_date("snapshot_date"))`, or use timestamps. |
-| `has fractions of a second, but validity_overlap=False` | Versions end one second before the next, so they need whole seconds. | Truncate: `f.date_trunc("second", "snapshot_date")`. |
+| `has fractions of a second, but validity_end 'inclusive'` | Versions end one second before the next, so they need whole seconds. | Truncate: `f.date_trunc("second", "snapshot_date")`. |
 
 ## Keys and duplicates
 
@@ -41,7 +41,8 @@ cause and run the load again.
 | `Unknown scd_columns keys: [...]` | A key in the `scd_columns` dict is misspelled. | Use one of the valid keys listed in the message. |
 | `Map columns cannot be compared for changes: [...]` | Spark cannot compare maps or remove duplicate rows that contain them. | Convert the column, for example with `f.to_json("tags")`, or for SCD2 list it in `non_copy_fields` to leave it out. |
 | `Target has rows with active_flag = true whose valid_until differs from open_end_date` | `open_end_date` or the Spark session time zone differs from earlier loads. | Use the values the table was written with. |
-| `validity_overlap is ..., but ... is recorded as ...` | Earlier loads used the other `validity_overlap`, or the table was not created by loadx. | Use the same value for every load. For a table loadx did not create, [set the property](../load/scd2.md#dates-timestamps-and-overlap). |
+| `Versions in the target do not end the way validity_end ... says` | Earlier loads used the other `validity_end`. | Use the same value for every load. |
+| `has a time of day, but the target stores validity dates without one` | The table was created with `validity_type="date"` or has date columns. | Convert the source to a date and pass `validity_type="date"`. |
 | `Target column valid_from is a ..., but validity_type is ...` | The table was created with the other `validity_type`. | Use the same value for every load, or rebuild the table. |
 | `Unknown values in operation column` | The change feed uses codes loadx does not know. | Describe them with `CDCOperations`. |
 | `Source and target columns differ` | `SCD1Loader`, `OverwriteLoader`, `AppendLoader` or `CDCLoader.load_scd1()` got different columns from the table's. | Make the column names match. The order does not matter. For new source columns, pass `add_new_columns=True`. |

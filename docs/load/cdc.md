@@ -143,7 +143,7 @@ snapshots. Rename your time column to the table's snapshot date column, and pass
 | `add_new_columns` | `False` | Adds [new source columns](../guides/new-columns.md) to the table |
 
 `load_scd2()` also takes `ignore_columns`, `open_end_date`, `scd_columns`,
-`enable_latest_record_flag`, `validity_type` and `validity_overlap`, which work
+`enable_latest_record_flag`, `validity_type` and `validity_end`, which work
 [as in SCD2](scd2.md#options).
 
 To store dates from a feed with times, put a date column first in `sequence_columns` and the

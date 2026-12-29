@@ -25,9 +25,9 @@ from loadx.scd2.config import (
     UPSERT_FLAG_COLUMN,
     SCD2Config,
     SourceType,
+    ValidityEnd,
     ValidityType,
 )
-from loadx.scd2.delta import OVERLAP_PROPERTY
 from loadx.utils.delta import quote_identifier as q
 from loadx.utils.delta import quote_table
 
@@ -78,7 +78,7 @@ def generate_scd2_sql(
     enable_latest_record_flag: bool = False,
     source_type: SourceType = SourceType.FULL,
     validity_type: ValidityType | str = ValidityType.TIMESTAMP,
-    validity_overlap: bool = True,
+    validity_end: ValidityEnd | str = ValidityEnd.EXCLUSIVE,
 ) -> SCD2Sql:
     """Generate the SQL that loads source_table into an SCD2 Delta table.
 
@@ -107,9 +107,9 @@ def generate_scd2_sql(
             ``"incremental"`` does not.
         validity_type: ``"timestamp"`` or ``"date"``, the type of `valid_from` and
             `valid_until`. Dates in date_column must then have no time of day.
-        validity_overlap: When `False`, a closed version ends one second (or one day,
-            for dates) before the next one starts, instead of at the same moment.
-            The script cannot tell if earlier loads used another value.
+        validity_end: ``"exclusive"`` when a closed version ends where the next one
+            starts, ``"inclusive"`` when it ends one second earlier, or one day for
+            dates. Use the same value for every load.
 
     Raises:
         BusinessKeysEmptyError: When no business keys are provided
@@ -125,7 +125,7 @@ def generate_scd2_sql(
         enable_latest_record_flag=enable_latest_record_flag,
         source_type=source_type,
         validity_type=validity_type,
-        validity_overlap=validity_overlap,
+        validity_end=validity_end,
     )
     t.validate_config(config)
     t.validate_required_columns(columns, config.business_keys, config.date_column)
@@ -171,6 +171,7 @@ class _SqlBuilder:
         self.stored_type = (
             "DATE" if config.validity_type == ValidityType.DATE else "TIMESTAMP_LTZ"
         )
+        self.is_inclusive = config.validity_end == ValidityEnd.INCLUSIVE
         self.converts_validity = not t.has_default_validity(config)
         # Where the query reads the target's rows from.
         self.history = "loadx_history" if self.converts_validity else self.target
@@ -220,12 +221,7 @@ class _SqlBuilder:
             f"CAST(NULL AS {types.get(c, 'BOOLEAN')}) AS {q(c)}"
             for c in t.output_scd_columns(self.config)
         )
-        properties = (
-            ""
-            if self.config.validity_overlap
-            else f"\nTBLPROPERTIES ('{OVERLAP_PROPERTY}' = 'false')"
-        )
-        return f"""CREATE TABLE IF NOT EXISTS {self.target} USING DELTA{properties} AS
+        return f"""CREATE TABLE IF NOT EXISTS {self.target} USING DELTA AS
 SELECT
   {self._column_list(self._parsed_date)},
   {scd}
@@ -255,6 +251,7 @@ WHERE false"""  # -- all identifiers are quoted
                 "conflicts > 0",
                 f"Source has different rows for the same business key and {date}",
             ),
+            *self._validity_type_failures(),
             (
                 "target_rows > 0 AND last_valid_from IS NULL",
                 f"Target has no value in {self.names.valid_from}",
@@ -267,24 +264,17 @@ WHERE false"""  # -- all identifiers are quoted
                 "duplicated > 0",
                 "Target has more than one active row for a business key",
             ),
+            (
+                "same_end = 0 AND other_end > 0",
+                "Versions in the target do not end the way validity_end "
+                f"'{self.config.validity_end.value}' says",
+            ),
             ("latest_snapshot < last_snapshot", "Source is older than the target"),
         ]
-        unit = t.validity_unit(self.config)
-        too_precise = target_type = ""
-        if unit is not None:
-            failures.insert(4, ("too_precise > 0", t.too_precise_message(self.config)))
-            too_precise = f"""
-    count_if({self._parsed_date} <> date_trunc('{unit}', {self._parsed_date})) AS too_precise,"""
-            # Before the other target checks, which rely on it.
-            failures.insert(
-                6,
-                (
-                    f"validity_types <> '{self.config.validity_type.value}'",
-                    f"Target has another type than {self.config.validity_type.value} in "
-                    f"{self.names.valid_from} or {self.names.valid_until}",
-                ),
-            )
-            target_type = "\n    max(loadx_validity_types) AS validity_types,"
+        step = -1 if self.is_inclusive else 1
+        deleted = (
+            f"coalesce({q(self.names.delete_flag)}, false)" if self.is_full else "false"
+        )
         cases = "\n".join(
             f"    WHEN {condition} THEN raise_error({_string('loadx: ' + message)})"
             for condition, message in failures
@@ -294,7 +284,9 @@ WHERE false"""  # -- all identifiers are quoted
     count(*) AS source_rows,
     max(typeof({self.date})) AS date_type,
     count_if({has_null}) AS null_rows,
-    count_if({self.date} IS NOT NULL AND {self._parsed_date} IS NULL) AS bad_dates,{too_precise}
+    count_if({self.date} IS NOT NULL AND {self._parsed_date} IS NULL) AS bad_dates,
+    count_if({self._parsed_date} <> date_trunc('DAY', {self._parsed_date})) AS times_of_day,
+    count_if({self._parsed_date} <> date_trunc('SECOND', {self._parsed_date})) AS fractions,
     max({self._parsed_date}) AS latest_snapshot
   FROM {self.source}
 ),
@@ -307,19 +299,35 @@ loadx_conflicts AS (
   )
 ),
 loadx_target AS (
-  {self._bounds},{target_type}
+  {self._bounds},
     count(*) AS target_rows,
     count_if({q(self.names.active_flag)} AND NOT ({self.is_active})) AS unrecognised
   FROM {self.history}
 ),
-loadx_duplicates AS (
-  SELECT count(*) AS duplicated FROM (
-    SELECT {self.keys}
+-- The type of an aggregate is known even if the table is empty
+loadx_target_types AS (
+  SELECT typeof(max({self.valid_from})) AS from_type, typeof(max({self.valid_until})) AS until_type
+  FROM {self.target}
+),
+-- A version that was replaced, not deleted, ends where the next one starts
+loadx_target_versions AS (
+  SELECT
+    count_if(active_rows > 1) AS duplicated,
+    count_if(NOT closed.deleted AND closed.valid_until = active_from) AS same_end,
+    count_if(NOT closed.deleted AND active_from =
+      CASE WHEN until_type = 'date' THEN date_add(closed.valid_until, {step})
+        ELSE closed.valid_until + INTERVAL '{step}' SECOND END) AS other_end
+  FROM (
+    SELECT
+      count_if({self.is_active}) AS active_rows,
+      max(CASE WHEN {self.is_active} THEN {self.valid_from} END) AS active_from,
+      max(CASE WHEN NOT ({self.is_active}) THEN struct(
+        {self.valid_until} AS valid_until, {deleted} AS deleted
+      ) END) AS closed
     FROM {self.history}
-    WHERE {self.is_active}
     GROUP BY {self.keys}
-    HAVING count(*) > 1
   )
+  CROSS JOIN loadx_target_types
 ),
 loadx_checks AS (
   SELECT last_valid_from, last_snapshot, CASE
@@ -329,11 +337,43 @@ loadx_checks AS (
   FROM loadx_source_stats
   CROSS JOIN loadx_conflicts
   CROSS JOIN loadx_target
-  CROSS JOIN loadx_duplicates
+  CROSS JOIN loadx_target_types
+  CROSS JOIN loadx_target_versions
 ),
 loadx_bounds AS (
   SELECT last_valid_from, last_snapshot FROM loadx_checks WHERE status = 'ok'
 )"""  # noqa: S608 -- all identifiers are quoted
+
+    def _validity_type_failures(self) -> list[tuple[str, str]]:
+        """Dates finer than the validity columns, and columns of the other type."""
+        failures = []
+        unit = t.validity_unit(self.config)
+        if unit is not None:
+            finer = "times_of_day" if unit == "day" else "fractions"
+            failures.append((f"{finer} > 0", t.too_precise_message(self.config)))
+        types = f"{self.names.valid_from} or {self.names.valid_until}"
+        if self.converts_validity:
+            wanted = (
+                "('date')"
+                if self.stored_type == "DATE"
+                else "('timestamp', 'timestamp_ntz')"
+            )
+            failures.append(
+                (
+                    f"from_type NOT IN {wanted} OR until_type NOT IN {wanted}",
+                    f"Target has another type than {self.config.validity_type.value} "
+                    f"in {types}",
+                )
+            )
+        else:
+            failures.append(
+                (
+                    "times_of_day > 0 AND (from_type = 'date' OR until_type = 'date')",
+                    f"{self.config.date_column} has a time of day, but the target "
+                    f"stores dates in {types}",
+                )
+            )
+        return failures
 
     def _row_hash(self) -> str:
         """Same payload as transforms.apply_hash_columns, so stored hashes match."""
@@ -433,8 +473,8 @@ WHERE {q(latest)} AND NOT ({self.is_active})"""  # noqa: S608 -- all identifiers
         return self._write_validity(changes, query)
 
     def _shift(self, value: str, sign: str) -> str:
-        """The next or previous second, or day for dates, unless versions overlap."""
-        if self.config.validity_overlap:
+        """The next or previous second, or day for dates, if ends are inclusive."""
+        if not self.is_inclusive:
             return value
         if self.stored_type == "DATE":
             return f"date_add({value}, {sign}1)"
@@ -455,9 +495,7 @@ loadx_history AS (
     {others},
     CAST({self.valid_from} AS TIMESTAMP_LTZ) AS {self.valid_from},
     CASE WHEN {self.valid_until} <=> {stored_open_end} THEN {self.open_end}
-      ELSE CAST({next_start} AS TIMESTAMP_LTZ) END AS {self.valid_until},
-    CASE WHEN typeof({self.valid_from}) = typeof({self.valid_until})
-      THEN typeof({self.valid_from}) ELSE 'mixed' END AS loadx_validity_types
+      ELSE CAST({next_start} AS TIMESTAMP_LTZ) END AS {self.valid_until}
   FROM {self.target}
 ),
 """  # -- all identifiers are quoted

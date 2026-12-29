@@ -77,18 +77,19 @@ Use the same names for every load. A plain dict works too. See
 
 !!! info "Not in version 0.3.0"
 
-    `validity_type` and `validity_overlap` come with the next release.
+    `validity_type` and `validity_end` come with the next release.
 
 Two options control `valid_from` and `valid_until`. For a row that changed on 1 March, the old
 version ends at:
 
-| | `validity_overlap=True` (default) | `validity_overlap=False` |
+| | `validity_end="exclusive"` (default) | `validity_end="inclusive"` |
 |---|---|---|
 | `validity_type="timestamp"` (default) | `2024-03-01 00:00:00` | `2024-02-29 23:59:59` |
 | `validity_type="date"` | `2024-03-01` | `2024-02-29` |
 
-The new version starts on `2024-03-01` in every case. With overlap, a version ends at the
-moment the next one starts. Without it, a version ends one second or one day earlier.
+The new version starts on 1 March in every case. With an exclusive end, the two versions overlap:
+one ends where the next one starts. With an inclusive end, there is no overlap: a version ends
+one second or one day earlier.
 
 ```python
 loader.load(
@@ -96,28 +97,18 @@ loader.load(
     "gold.dim_employee",
     business_keys="employee_id",
     validity_type="date",
-    validity_overlap=False,
+    validity_end="inclusive",
 )
 ```
 
-Use the same values for every load of a table. How you
-[query a date](../reference/output-columns.md#find-the-version-on-a-date) depends on the overlap.
+Use the same values for every load of a table. The end decides how you
+[query a date](../reference/output-columns.md#find-the-version-on-a-date).
 
 loadx rejects source dates that these columns cannot hold exactly:
 
 - **Dates** must have no time of day. Convert a timestamp first, with `f.to_date("snapshot_date")`.
-- **Timestamps without overlap** must be whole seconds. Truncate them first, with
+- **Timestamps with an inclusive end** must be whole seconds. Truncate them first, with
   `f.date_trunc("second", "snapshot_date")`.
-
-??? info "Use a table that already has no overlap"
-
-    `load()` records `validity_overlap=False` in the table property `loadx.validity_overlap`
-    and rejects loads that do not match it. If something else created your table, set the
-    property yourself before the first load:
-
-    ```sql
-    ALTER TABLE gold.dim_employee SET TBLPROPERTIES ('loadx.validity_overlap' = 'false')
-    ```
 
 ## Flag the latest version
 
@@ -151,7 +142,7 @@ nothing. Loading the latest snapshot again is safe.
 | `scd_columns` | `None` | Other names for the added columns |
 | `open_end_date` | `9999-12-31` | `valid_until` of active rows. `None` stores null. Use the same value for every load |
 | `validity_type` | `"timestamp"` | Type of `valid_from` and `valid_until`: [`"timestamp"` or `"date"`](#dates-timestamps-and-overlap) |
-| `validity_overlap` | `True` | `False` ends a version one second or one day [before the next one starts](#dates-timestamps-and-overlap) |
+| `validity_end` | `"exclusive"` | `"inclusive"` ends a version one second or one day [before the next one starts](#dates-timestamps-and-overlap) |
 | `enable_latest_record_flag` | `False` | Adds `latest_record_flag` |
 | `add_new_columns` | `False` | Adds [new source columns](../guides/new-columns.md) to the table |
 

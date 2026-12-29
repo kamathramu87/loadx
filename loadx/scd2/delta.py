@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from loadx.exceptions import ConfigurationError, DataValidationError
+from loadx.exceptions import DataValidationError
 from loadx.scd2.config import UPSERT_FLAG_COLUMN
 from loadx.utils.delta import add_columns, quote_identifier, quote_table
 
@@ -18,43 +18,20 @@ if TYPE_CHECKING:
 
 # Table property holding the latest loaded snapshot date, in epoch microseconds.
 LAST_SNAPSHOT_PROPERTY = "loadx.last_snapshot_micros"
-# Table property that is "false" if versions end before the next one starts.
-OVERLAP_PROPERTY = "loadx.validity_overlap"
 
 
-def read_last_snapshot(
-    spark: SparkSession, target_table: str, config: SCD2Config
-) -> int | None:
-    """Latest snapshot date recorded by load(), or None for tables without one.
-
-    Also reject a table whose versions end in another way than `config` says.
-    """
+def read_last_snapshot(spark: SparkSession, target_table: str) -> int | None:
+    """Latest snapshot date recorded by load(), or None for tables without one."""
     rows = spark.sql(f"SHOW TBLPROPERTIES {quote_table(target_table)}").collect()
-    properties = {r["key"]: r["value"] for r in rows}
-    _validate_overlap(properties, target_table, config)
-    value = properties.get(LAST_SNAPSHOT_PROPERTY)
-    return None if value is None else int(value)
-
-
-def _validate_overlap(
-    properties: dict[str, str], target_table: str, config: SCD2Config
-) -> None:
-    stored = properties.get(OVERLAP_PROPERTY, "true").lower() == "true"
-    if stored != config.validity_overlap:
-        wanted = str(config.validity_overlap).lower()
-        raise ConfigurationError(
-            f"validity_overlap is {config.validity_overlap}, but {target_table} is "
-            f"recorded as {stored}. Use the same value for every load. If the record is "
-            "wrong because the table was not created by loadx, correct it with "
-            f"ALTER TABLE {quote_table(target_table)} "
-            f"SET TBLPROPERTIES ('{OVERLAP_PROPERTY}' = '{wanted}')"
-        )
+    values = [r["value"] for r in rows if r["key"] == LAST_SNAPSHOT_PROPERTY]
+    return int(values[0]) if values else None
 
 
 def record_last_snapshot(spark: SparkSession, target_table: str, micros: int) -> None:
     """Remember the snapshot date even when the load changed no rows."""
     spark.sql(
-        f"ALTER TABLE {quote_table(target_table)} SET TBLPROPERTIES ('{LAST_SNAPSHOT_PROPERTY}' = '{micros}')"
+        f"ALTER TABLE {quote_table(target_table)} "
+        f"SET TBLPROPERTIES ('{LAST_SNAPSHOT_PROPERTY}' = '{micros}')"
     ).collect()
 
 
@@ -71,17 +48,10 @@ def persist_changes(
     `added` lists the columns of `target` that the stored table does not have yet.
     """
     if target is None:
-        rows = changes.drop(UPSERT_FLAG_COLUMN)
-        if config.validity_overlap:
-            # Spark Connect runtimes may reject the "errorifexists" alias.
-            rows.write.format("delta").mode("error").saveAsTable(
-                quote_table(target_table)
-            )
-        else:
-            # Only this writer can set a property together with the data.
-            rows.writeTo(quote_table(target_table)).using("delta").tableProperty(
-                OVERLAP_PROPERTY, "false"
-            ).create()
+        # Spark Connect runtimes may reject the "errorifexists" alias.
+        changes.drop(UPSERT_FLAG_COLUMN).write.format("delta").mode(
+            "error"
+        ).saveAsTable(quote_table(target_table))
         return
     optional = {UPSERT_FLAG_COLUMN, config.date_column}
     missing = set(changes.columns) - set(target.columns) - optional
