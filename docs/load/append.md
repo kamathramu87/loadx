@@ -10,10 +10,6 @@ loader = AppendLoader(spark)
 loader.load(df_events, "silver.events")
 ```
 
-!!! info "Not in version 0.2.0"
-
-    `AppendLoader` comes with the next release.
-
 !!! warning "Loading the same rows twice stores them twice"
 
     Append has no key, so it cannot tell a repeated load from new rows. If a job may run

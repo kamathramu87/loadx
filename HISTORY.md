@@ -1,8 +1,8 @@
 Changelog
 =========
 
-Unreleased
-----------
+0.3.0 (2026-12-29)
+------------------
 
 - Add `AppendLoader`, which adds rows to a Delta table and keeps the existing ones.
 - Add the `@loadx.table` decorator, which declares a table's name, primary key and write
