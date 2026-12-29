@@ -46,7 +46,8 @@
 }
 
 .md-search__form {
-  background-color: var(--md-code-bg-color);
+  background-color: var(--md-default-bg-color);
+  border: 1px solid var(--loadx-line);
   border-radius: 0.3rem;
 }
 
@@ -66,17 +67,37 @@
   color: var(--md-default-fg-color);
 }
 
+/* A line between the menu and the page, with larger menu text. */
+@media screen and (min-width: 76.25em) {
+  .md-content {
+    border-left: 1px solid var(--loadx-line);
+  }
+
+  .md-sidebar--primary .md-nav {
+    font-size: 0.75rem;
+  }
+}
+
+.md-typeset :is(p, li, td) a:not(.md-button, .headerlink, .footnote-ref) {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.md-typeset .grid.cards a:not(.headerlink) {
+  text-decoration: none;
+}
+
 .md-nav__link--active {
   font-weight: 700;
 }
 
 .md-typeset h1 {
-  font-size: 1.9rem;
+  font-size: 2.2rem;
   margin-bottom: 1rem;
 }
 
 .md-typeset h2 {
-  font-size: 1.25rem;
+  font-size: 1.45rem;
   margin-top: 2.2rem;
 }
 
@@ -88,6 +109,7 @@
 
 .md-typeset .admonition,
 .md-typeset details {
+  border-width: 0 0 0 0.2rem;
   box-shadow: none;
 }
 
