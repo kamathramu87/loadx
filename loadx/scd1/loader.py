@@ -30,6 +30,7 @@ class SCD1Loader:
         df_src: DataFrame,
         target_table: str,
         business_keys: list[str] | str,
+        date_column: str | None = None,
     ) -> DataFrame:
         """Upsert the source into a Delta table and return the full table.
 
@@ -38,14 +39,22 @@ class SCD1Loader:
         atomic merge. Target rows whose key is not in the source are kept, so the
         source can hold all rows or only the changed ones. Rows are never deleted.
 
+        To load several snapshots in one call, set `date_column`. The newest row of
+        each key wins, and a row older than the stored one is skipped, so snapshots
+        can be loaded together or in any order with the same result.
+
         Requires a Delta-enabled Spark session and an existing schema.
 
         Args:
-            df_src: Source rows, one per business key. Exact duplicates are collapsed.
+            df_src: Source rows, one per business key unless `date_column` is set. Exact
+                duplicates are collapsed.
             target_table: Unquoted table, schema.table, or catalog.schema.table name.
                 An existing table must have the same column names as the source, in
                 any order. Schema evolution is not performed.
             business_keys: Column(s) that uniquely identify a row.
+            date_column: Column with the snapshot date of each row: a date, timestamp
+                or string that Spark can parse as one. It is stored in the table like
+                any other column. Stored rows with a null date count as oldest.
 
         Returns:
             The complete persisted table
@@ -53,21 +62,23 @@ class SCD1Loader:
         Raises:
             EmptyDataExceptionError: When the source is empty
             BusinessKeysEmptyError: When no business keys are provided
-            ConfigurationError: When the table name is invalid
+            ConfigurationError: When the table name is invalid or `date_column` is a
+                business key
             DataValidationError: When a key is missing or null, the source has
-                different rows for one key, the target has several rows for one key,
+                different rows for one key (with `date_column`, for its newest date),
+                a date is null or invalid, the target has several rows for one key,
                 the source has map columns, or the source and target columns differ
         """
         table = quote_table(target_table)
         keys = [business_keys] if isinstance(business_keys, str) else business_keys
-        source = prepare_source(df_src, keys)
+        source = prepare_source(df_src, keys, date_column)
 
         if self.spark.catalog.tableExists(table):
             target = self.spark.table(table)
             validate_same_columns(source.columns, target.columns)
             validate_target(target, keys)
             logger.info("Merging into %s", table)
-            merge_upsert(self.spark, source, target_table, keys)
+            merge_upsert(self.spark, source, target_table, keys, date_column)
         else:
             logger.info("Creating %s", table)
             source.write.format("delta").mode("error").saveAsTable(table)

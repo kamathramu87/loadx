@@ -15,11 +15,13 @@ def merge_upsert(
     source: DataFrame,
     target_table: str,
     business_keys: list[str],
+    date_column: str | None = None,
 ) -> None:
     """Update changed rows and insert new keys in one atomic MERGE.
 
     Unchanged rows are not matched for update, so reloading the same data does not
-    add them to the table's change data feed.
+    add them to the table's change data feed. With `date_column`, rows older than the
+    stored row are skipped; a stored row without a date counts as oldest.
     """
     columns = [quote_identifier(c) for c in source.columns]
     keys = [quote_identifier(c) for c in business_keys]
@@ -30,7 +32,15 @@ def merge_upsert(
     if attributes:
         unchanged = " AND ".join(f"t.{c} <=> s.{c}" for c in attributes)
         assignments = ", ".join(f"t.{c} = s.{c}" for c in attributes)
-        update = f"WHEN MATCHED AND NOT ({unchanged}) THEN UPDATE SET {assignments} "
+        not_older = ""
+        if date_column is not None:
+            # The stored type is the source's own, so strings are compared as dates.
+            old, new = (
+                f"try_cast({alias}.{quote_identifier(date_column)} AS TIMESTAMP_LTZ)"
+                for alias in ("t", "s")
+            )
+            not_older = f" AND ({old} IS NULL OR {new} >= {old})"
+        update = f"WHEN MATCHED AND NOT ({unchanged}){not_older} THEN UPDATE SET {assignments} "
     names = ", ".join(columns)
     values = ", ".join(f"s.{c}" for c in columns)
 

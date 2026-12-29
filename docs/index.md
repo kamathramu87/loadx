@@ -329,9 +329,34 @@ The first call creates the table. Later calls update rows whose values changed a
 insert new keys. Keys missing from the source stay in the table, so the source can hold
 all rows or only the changed ones. Rows are never deleted.
 
-The source needs one row per key. Exact duplicates are collapsed, and different rows for
-the same key raise `DataValidationError`. The table gets the source columns only; no
-date, hash or flag columns are added.
+Without `date_column`, the source needs one row per key. Exact duplicates are collapsed,
+and different rows for the same key raise `DataValidationError`. The table gets the
+source columns only; no date, hash or flag columns are added.
+
+### Load several snapshots in one call
+
+Set `date_column` when the source holds more than one snapshot:
+
+```python
+scd1.load(
+    df_all_snapshots,
+    "catalog.schema.dim_customer",
+    "customer_id",
+    date_column="snapshot_date",
+)
+```
+
+The newest row of each key is written to the table, including `snapshot_date`. A key
+missing from the latest snapshot keeps its last known row. A row older than the stored
+one is skipped, so loading snapshots together or one by one, in any order, gives the same
+table. Loading the same date again replaces the row, so you can correct a snapshot.
+
+Dates can be Spark dates, timestamps or strings that Spark can parse as timestamps, and
+keep their type in the table. Null or invalid dates raise `DataValidationError`, as do
+different rows for the same key and newest date.
+
+To start using `date_column` with a table that has no such column, add the column to the
+table first. Rows with a null date count as older than any snapshot.
 
 ## Replace a table or part of it (overwrite)
 
