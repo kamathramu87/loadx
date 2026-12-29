@@ -747,7 +747,7 @@ wheels = [
 
 [[package]]
 name = "loadx"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "." }
 default-groups = ["dev", "spark3"]
 dependencies = [
