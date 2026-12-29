@@ -105,7 +105,51 @@
   }
 
   .md-sidebar--primary .md-nav {
-    font-size: 0.75rem;
+    font-size: 0.72rem;
+  }
+
+  /* The header already has the logo. */
+  .md-nav--primary > .md-nav__title {
+    display: none;
+  }
+
+  /* Each section is a heading over a thin line that holds its pages. */
+  .md-sidebar--primary .md-nav__item--section {
+    margin: 0 0 1.3rem;
+  }
+
+  .md-sidebar--primary .md-nav__item--section > .md-nav__link {
+    color: var(--md-default-fg-color);
+    margin: 0 0 0.35rem;
+  }
+
+  .md-sidebar--primary .md-nav__item--section > .md-nav > .md-nav__list {
+    border-left: 1px solid var(--loadx-line);
+    margin-left: 0.6rem;
+    padding: 0;
+  }
+
+  .md-sidebar--primary .md-nav__item--section > .md-nav > .md-nav__list > .md-nav__item {
+    padding: 0;
+  }
+
+  .md-sidebar--primary .md-nav__item--section .md-nav .md-nav__link {
+    border-left: 2px solid transparent;
+    color: var(--md-default-fg-color--light);
+    margin: 0;
+    padding: 0.24rem 0.5rem 0.24rem 0.7rem;
+  }
+
+  .md-sidebar--primary .md-nav__item--section .md-nav .md-nav__link:is(a, label):hover {
+    color: var(--md-default-fg-color);
+  }
+
+  /* An amber bar marks the open page. */
+  .md-sidebar--primary .md-nav__item--section .md-nav .md-nav__link--active {
+    background-color: var(--md-code-bg-color);
+    border-left-color: var(--loadx-amber);
+    border-radius: 0 0.3rem 0.3rem 0;
+    color: var(--md-default-fg-color);
   }
 }
 
