@@ -3,10 +3,6 @@
 `@loadx.table` keeps a table's name, key and strategy next to the function that returns its
 rows.
 
-!!! info "Not in version 0.2.0"
-
-    `@loadx.table` comes with the next release.
-
 ```python
 import loadx
 
