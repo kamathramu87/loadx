@@ -13,7 +13,7 @@ from loadx.exceptions import (
     DataValidationError,
     EmptyDataExceptionError,
 )
-from loadx.scd2.transforms import cols, snapshot_timestamp
+from loadx.scd2.transforms import cols, snapshot_timestamp, temporary_column
 from loadx.utils.delta import quote_identifier, validate_no_map_columns
 
 if TYPE_CHECKING:
@@ -78,10 +78,9 @@ def _newest_rows(
             f"Source has rows with a null value in date_column {date_column!r}"
         )
     window = Window.partitionBy(*cols(business_keys)).orderBy(snapshot_date.desc())
+    rank = temporary_column(df.columns, COL_RANK)
     return (
-        df.withColumn(COL_RANK, f.rank().over(window))
-        .filter(f.col(COL_RANK) == 1)
-        .drop(COL_RANK)
+        df.withColumn(rank, f.rank().over(window)).filter(f.col(rank) == 1).drop(rank)
     )
 
 

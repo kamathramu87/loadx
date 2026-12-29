@@ -35,6 +35,16 @@ COL_ROW_NUM = "_row_num"
 SNAPSHOT_DATE_SUFFIX = "_r"
 
 
+# Names used inside the generated SQL script.
+SQL_COLUMNS = {
+    "loadx_date",
+    "loadx_deleted_next",
+    "loadx_is_change",
+    "loadx_new_hash",
+    "loadx_old_hash",
+}
+
+
 def internal_columns(date_column: str) -> set[str]:
     """Columns the pipeline creates temporarily; user columns must not reuse these names."""
     return {
@@ -119,6 +129,7 @@ class SCD2Config:
     scd_columns: SCD2ColumnNames = field(default_factory=SCD2ColumnNames)
     enable_latest_record_flag: bool = False
     source_type: SourceType = SourceType.FULL
+    max_delete_fraction: float | None = None
 
     def __post_init__(self) -> None:
         """Initialize default values for optional fields."""
@@ -138,6 +149,7 @@ class SCD2Config:
         scd_columns: SCD2ColumnNames | dict[str, str] | None = None,
         enable_latest_record_flag: bool = False,
         source_type: SourceType = SourceType.FULL,
+        max_delete_fraction: float | None = None,
     ) -> SCD2Config:
         """Create an SCD2Config instance with coercion and defaults applied.
 
@@ -159,6 +171,8 @@ class SCD2Config:
                 ``"incremental"`` feed. Delete-flag detection is only performed
                 for ``"full"`` sources; the ``delete_flag`` column is omitted
                 entirely for ``"incremental"`` sources.
+            max_delete_fraction: Largest share of keys that may disappear between
+                one snapshot and the next, or None for no limit.
         """
         if isinstance(business_keys, str):
             business_keys = [business_keys]
@@ -180,4 +194,5 @@ class SCD2Config:
             scd_columns=resolved_scd_columns,
             enable_latest_record_flag=enable_latest_record_flag,
             source_type=source_type,
+            max_delete_fraction=max_delete_fraction,
         )

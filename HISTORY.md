@@ -1,6 +1,24 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+- Fix SCD2 loads that swapped the values of struct fields in existing versions when the
+  source had the fields in another order. All loaders that compare rows now match them by
+  name.
+- Fix SCD2 loads that cut off values and added a version in every load when a column's type
+  differed from the table's, such as 10.7 for an integer column. Source values are now
+  converted to the table's types first, and a value that does not fit is rejected in SCD1,
+  SCD2 and change feed loads.
+- Reject an SCD2 snapshot that differs from the table for the date of its newest versions.
+  Such corrections were skipped without an error. Sending the same rows again still works.
+- Fix `SCD1Loader` and `CDCLoader` dropping a source column named `_loadx_rank`, and reject
+  the other names that change feeds and generated SQL use internally.
+- Add `max_delete_fraction` to `SCD2Loader`, which stops a load if too many keys are missing
+  from a snapshot.
+- Ship type hints (`py.typed`), and correct the steps for replaying older snapshots.
+
 0.3.0 (2026-12-29)
 ------------------
 

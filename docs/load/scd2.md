@@ -19,6 +19,23 @@ By default, each snapshot is complete. A key missing from the new snapshot is cl
 snapshot's date, with `delete_flag` set to `true`. If the key comes back, it gets a new
 version.
 
+### Guard against incomplete snapshots
+
+If an extract breaks off halfway, every missing key would be closed. Set
+`max_delete_fraction` to stop such a load before it writes anything:
+
+```python
+loader.load(
+    df_employees,
+    "gold.dim_employee",
+    business_keys="employee_id",
+    max_delete_fraction=0.1,
+)
+```
+
+Here, a load fails with `DataValidationError` if more than 10% of the active keys disappear
+from one snapshot to the next. The check reads the source once more.
+
 ## Partial snapshots
 
 If the source holds only new and changed rows, say so. Missing keys are then left alone, and
@@ -84,14 +101,28 @@ deleted or not, set `enable_latest_record_flag=True` from the first load. It add
 A snapshot older than the last load raises `OldDataExceptionError`, even if that load changed
 nothing. Loading the latest snapshot again is safe.
 
+If a date has already started new versions, different rows for that date raise
+`DataValidationError`. Send corrections with a later date.
+
 ??? info "How loadx remembers the last load"
 
     `load()` stores the latest snapshot date in the table property
     `loadx.last_snapshot_micros`. Setting it needs permission to alter the table (`MODIFY`
     in Unity Catalog). Tables written by earlier versions get it on their next load.
 
-    To replay older snapshots on purpose, first remove the newer versions from the table.
-    Then run `ALTER TABLE ... UNSET TBLPROPERTIES ('loadx.last_snapshot_micros')`.
+## Replay older snapshots
+
+To undo a bad load, restore the table to its state before that load. Deleting the newer
+versions is not enough, because the versions they replaced would stay closed.
+
+1. Run `DESCRIBE HISTORY gold.dim_employee`. Find the last version before the bad load
+   started. A load can add two versions: a `MERGE`, then a `SET TBLPROPERTIES` that records
+   the snapshot date. Pick the one after both.
+2. Run `RESTORE TABLE gold.dim_employee TO VERSION AS OF <version>`.
+3. Load the snapshots again in date order.
+
+Delta can only restore versions whose files `VACUUM` has not removed. For anything older,
+load all snapshots into a new table.
 
 ## Options
 
@@ -106,6 +137,7 @@ nothing. Loading the latest snapshot again is safe.
 | `open_end_date` | `9999-12-31` | `valid_until` of active rows. `None` stores null. Use the same value for every load |
 | `enable_latest_record_flag` | `False` | Adds `latest_record_flag` |
 | `add_new_columns` | `False` | Adds [new source columns](../guides/new-columns.md) to the table |
+| `max_delete_fraction` | `None` | Largest share of keys, from 0 to 1, that may [disappear between two snapshots](#guard-against-incomplete-snapshots) |
 
 Signatures and types are in the [API reference](../api/scd2/loader.md).
 

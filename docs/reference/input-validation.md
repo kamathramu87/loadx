@@ -33,6 +33,19 @@ Two strings for the same moment count as the same snapshot. Microseconds are kep
 - Columns in `ignore_columns` and `non_copy_fields` must exist in the source.
 - `date_column` cannot be a business key. `non_copy_fields` cannot hold either of them.
 
+## Types
+
+When a table exists, SCD1, SCD2 and change feed loads convert the source to the types of its
+columns before they compare rows:
+
+- Struct fields are matched by name, in any order. The names must be the same.
+- A value must fit. 10.0 can go into an integer column, but 10.7, `'abc'` and `'007'` raise
+  `DataValidationError`. So does a time of day in a date column.
+- Decimal and float columns round fractions to their own precision, except in business keys.
+
+If a value might not fit, this reads the source once more. [Generated SQL](../guides/generate-sql.md#limits)
+cannot convert types and rejects them instead.
+
 ## Options
 
 `source_type` must be `"full"`, `"incremental"` or a `SourceType` member.

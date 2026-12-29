@@ -24,6 +24,7 @@ from loadx.utils.delta import (
     with_empty_columns,
 )
 from loadx.utils.spark_factory import SparkSessionFactory
+from loadx.utils.types import fit_to_table
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -57,6 +58,7 @@ class SCD2Loader:
         scd_columns: SCD2ColumnNames | dict[str, str] | None = None,
         enable_latest_record_flag: bool = False,
         source_type: SourceType = SourceType.FULL,
+        max_delete_fraction: float | None = None,
     ) -> DataFrame:
         """Return the SCD2 history of a snapshot without writing a table.
 
@@ -80,8 +82,8 @@ class SCD2Loader:
                 configured SCD2 columns: a reappearing key also emits an update
                 clearing its previous closed version's latest flag.
                 Each business key may have at most one current record. Source
-                rows dated on or before the latest target `valid_from` are
-                ignored. A source older than the latest `valid_from` or closed
+                rows dated before the latest target `valid_from` are ignored, and
+                rows on that date must match the target. A source older than the latest `valid_from` or closed
                 `valid_until` raises `OldDataExceptionError`. A load that changed
                 nothing leaves no date in the target, so a late snapshot after it
                 is only detected by `load()`. The result holds only merge
@@ -105,6 +107,11 @@ class SCD2Loader:
                 column is included in the output. ``"incremental"`` for feeds
                 that only contain changed/new records — deletion detection is
                 skipped and ``delete_flag`` is omitted from the output.
+            max_delete_fraction: Largest share of keys, from 0 to 1, that may
+                disappear between one snapshot and the next. A load that would close
+                more raises `DataValidationError` and writes nothing, which protects
+                the table from an incomplete snapshot. Checking reads the source once
+                more. Only for ``"full"`` sources. By default, there is no limit.
 
         Returns:
             DataFrame with SCD2 columns and transformations applied
@@ -133,6 +140,7 @@ class SCD2Loader:
             scd_columns=scd_columns,
             enable_latest_record_flag=enable_latest_record_flag,
             source_type=source_type,
+            max_delete_fraction=max_delete_fraction,
         )
         changes, _ = self._process(df_src, df_tgt, config)
         return changes
@@ -150,6 +158,7 @@ class SCD2Loader:
         enable_latest_record_flag: bool = False,
         source_type: SourceType = SourceType.FULL,
         add_new_columns: bool = False,
+        max_delete_fraction: float | None = None,
     ) -> DataFrame:
         """Transform a snapshot/feed and persist its history to a Delta table.
 
@@ -170,6 +179,14 @@ class SCD2Loader:
         column is in ignore_columns. Columns are never removed and their types
         never change.
 
+        max_delete_fraction protects against incomplete snapshots: if a larger share
+        of keys disappears between two snapshots, the load raises DataValidationError
+        and writes nothing.
+
+        Source values are converted to the types of the table's columns. A value that
+        does not fit, such as 10.7 in an integer column, raises DataValidationError.
+        So does sending different rows for the date of the newest version.
+
         Requires a Delta-enabled Spark session (such as Databricks). Serialize
         writers to each dimension: transformation reads precede the atomic merge.
         The latest snapshot date is recorded in the table property
@@ -187,6 +204,7 @@ class SCD2Loader:
             scd_columns=scd_columns,
             enable_latest_record_flag=enable_latest_record_flag,
             source_type=source_type,
+            max_delete_fraction=max_delete_fraction,
         )
         target = (
             self.spark.table(table) if self.spark.catalog.tableExists(table) else None
@@ -232,8 +250,13 @@ class SCD2Loader:
         has_target = df_tgt is not None and not df_tgt.isEmpty()
         if has_target and df_tgt is not None:
             t.validate_target(df_tgt, config, source_columns)
+        if df_tgt is not None:
+            df = fit_to_table(
+                df, df_tgt.schema, config.business_keys, skip=[config.date_column]
+            )
+        if has_target and df_tgt is not None:
             df = t.handle_incremental_load(
-                df, df_tgt, config, source.last_snapshot, last_loaded_snapshot
+                df, df_tgt, config, source_columns, source, last_loaded_snapshot
             )
 
         if source.has_duplicates:
@@ -243,6 +266,8 @@ class SCD2Loader:
             if config.source_type == "full"
             else df.withColumn(COL_DELETED, f.lit(False))
         )
+        if config.max_delete_fraction is not None:
+            t.validate_deletions(df, config)
         changes = t.build_changes(
             df, df_tgt if has_target else None, config, source_columns
         )
