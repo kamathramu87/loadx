@@ -3,7 +3,7 @@ hide:
   - toc
 ---
 
-# loadx
+# ![loadx](assets/logo/logo-light.svg#only-light)![loadx](assets/logo/logo-dark.svg#only-dark) { #loadx .loadx-logo }
 
 **Load dimension tables with PySpark.** Hand loadx a DataFrame and a key. It creates the
 Delta table, works out what changed and merges it.

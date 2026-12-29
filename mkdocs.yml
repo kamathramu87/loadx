@@ -6,6 +6,8 @@ repo_name: kamathramu87/loadx
 
 theme:
   name: material
+  logo: assets/logo/logo-light.svg
+  favicon: assets/logo/favicon.png
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
