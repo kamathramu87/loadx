@@ -304,9 +304,9 @@ loadx_target AS (
     count_if({q(self.names.active_flag)} AND NOT ({self.is_active})) AS unrecognised
   FROM {self.history}
 ),
--- The type of an aggregate is known even if the table is empty
+-- Null if the table is empty
 loadx_target_types AS (
-  SELECT typeof(max({self.valid_from})) AS from_type, typeof(max({self.valid_until})) AS until_type
+  SELECT max(typeof({self.valid_from})) AS from_type, max(typeof({self.valid_until})) AS until_type
   FROM {self.target}
 ),
 -- A version that was replaced, not deleted, ends where the next one starts
@@ -315,7 +315,7 @@ loadx_target_versions AS (
     count_if(active_rows > 1) AS duplicated,
     count_if(NOT closed.deleted AND closed.valid_until = active_from) AS same_end,
     count_if(NOT closed.deleted AND active_from =
-      CASE WHEN until_type = 'date' THEN date_add(closed.valid_until, {step})
+      CASE WHEN typeof(closed.valid_until) = 'date' THEN date_add(closed.valid_until, {step})
         ELSE closed.valid_until + INTERVAL '{step}' SECOND END) AS other_end
   FROM (
     SELECT
@@ -327,7 +327,6 @@ loadx_target_versions AS (
     FROM {self.history}
     GROUP BY {self.keys}
   )
-  CROSS JOIN loadx_target_types
 ),
 loadx_checks AS (
   SELECT last_valid_from, last_snapshot, CASE
