@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 make install          # uv sync
 
 # Run tests with coverage
-make test             # pytest with XML coverage output
+make test             # pytest in up to 4 parallel processes, with XML coverage output
 
 # Run a single test file
 uv run pytest tests/test_scd2_loader.py -v
