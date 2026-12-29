@@ -6,7 +6,7 @@ from loadx.cdc.loader import CDCLoader
 from loadx.declarative import Table, WriteStrategy, table
 from loadx.overwrite.loader import OverwriteLoader
 from loadx.scd1.loader import SCD1Loader
-from loadx.scd2.config import SCD2ColumnNames, SourceType
+from loadx.scd2.config import SCD2ColumnNames, SourceType, ValidityType
 from loadx.scd2.loader import SCD2Loader
 from loadx.scd2.sql import SCD2Sql, generate_scd2_sql
 
@@ -21,6 +21,7 @@ __all__ = [
     "SCD2Sql",
     "SourceType",
     "Table",
+    "ValidityType",
     "WriteStrategy",
     "generate_scd2_sql",
     "table",

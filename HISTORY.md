@@ -1,6 +1,14 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+- Add `validity_type` and `validity_overlap` to `SCD2Loader`, `CDCLoader.load_scd2()` and
+  `generate_scd2_sql()`. `valid_from` and `valid_until` can be dates instead of timestamps,
+  and a version can end one day or one second before the next one starts. The defaults keep
+  the current behaviour.
+
 0.3.0 (2026-12-29)
 ------------------
 

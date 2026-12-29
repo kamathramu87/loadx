@@ -25,7 +25,9 @@ from loadx.scd2.config import (
     UPSERT_FLAG_COLUMN,
     SCD2Config,
     SourceType,
+    ValidityType,
 )
+from loadx.scd2.delta import OVERLAP_PROPERTY
 from loadx.utils.delta import quote_identifier as q
 from loadx.utils.delta import quote_table
 
@@ -75,6 +77,8 @@ def generate_scd2_sql(
     scd_columns: SCD2ColumnNames | dict[str, str] | None = None,
     enable_latest_record_flag: bool = False,
     source_type: SourceType = SourceType.FULL,
+    validity_type: ValidityType | str = ValidityType.TIMESTAMP,
+    validity_overlap: bool = True,
 ) -> SCD2Sql:
     """Generate the SQL that loads source_table into an SCD2 Delta table.
 
@@ -101,6 +105,11 @@ def generate_scd2_sql(
         enable_latest_record_flag: Add a flag marking the latest record per key.
         source_type: ``"full"`` detects deletions between snapshots;
             ``"incremental"`` does not.
+        validity_type: ``"timestamp"`` or ``"date"``, the type of `valid_from` and
+            `valid_until`. Dates in date_column must then have no time of day.
+        validity_overlap: When `False`, a closed version ends one second (or one day,
+            for dates) before the next one starts, instead of at the same moment.
+            The script cannot tell if earlier loads used another value.
 
     Raises:
         BusinessKeysEmptyError: When no business keys are provided
@@ -115,6 +124,8 @@ def generate_scd2_sql(
         scd_columns=scd_columns,
         enable_latest_record_flag=enable_latest_record_flag,
         source_type=source_type,
+        validity_type=validity_type,
+        validity_overlap=validity_overlap,
     )
     t.validate_config(config)
     t.validate_required_columns(columns, config.business_keys, config.date_column)
@@ -157,6 +168,12 @@ class _SqlBuilder:
         self.valid_until = q(self.names.valid_until)
         self.open_end = _open_end(config.open_end_date)
         self.is_active = f"{self.valid_until} <=> {self.open_end}"
+        self.stored_type = (
+            "DATE" if config.validity_type == ValidityType.DATE else "TIMESTAMP_LTZ"
+        )
+        self.converts_validity = not t.has_default_validity(config)
+        # Where the query reads the target's rows from.
+        self.history = "loadx_history" if self.converts_validity else self.target
         self.is_full = config.source_type == SourceType.FULL
 
     def build(self) -> SCD2Sql:
@@ -194,8 +211,8 @@ class _SqlBuilder:
 
     def _create_table(self) -> str:
         types = {
-            self.names.valid_from: "TIMESTAMP_LTZ",
-            self.names.valid_until: "TIMESTAMP_LTZ",
+            self.names.valid_from: self.stored_type,
+            self.names.valid_until: self.stored_type,
             self.names.row_hash: "STRING",
             self.names.insert_date: "TIMESTAMP_LTZ",
         }
@@ -203,7 +220,12 @@ class _SqlBuilder:
             f"CAST(NULL AS {types.get(c, 'BOOLEAN')}) AS {q(c)}"
             for c in t.output_scd_columns(self.config)
         )
-        return f"""CREATE TABLE IF NOT EXISTS {self.target} USING DELTA AS
+        properties = (
+            ""
+            if self.config.validity_overlap
+            else f"\nTBLPROPERTIES ('{OVERLAP_PROPERTY}' = 'false')"
+        )
+        return f"""CREATE TABLE IF NOT EXISTS {self.target} USING DELTA{properties} AS
 SELECT
   {self._column_list(self._parsed_date)},
   {scd}
@@ -247,16 +269,32 @@ WHERE false"""  # -- all identifiers are quoted
             ),
             ("latest_snapshot < last_snapshot", "Source is older than the target"),
         ]
+        unit = t.validity_unit(self.config)
+        too_precise = target_type = ""
+        if unit is not None:
+            failures.insert(4, ("too_precise > 0", t.too_precise_message(self.config)))
+            too_precise = f"""
+    count_if({self._parsed_date} <> date_trunc('{unit}', {self._parsed_date})) AS too_precise,"""
+            # Before the other target checks, which rely on it.
+            failures.insert(
+                6,
+                (
+                    f"validity_types <> '{self.config.validity_type.value}'",
+                    f"Target has another type than {self.config.validity_type.value} in "
+                    f"{self.names.valid_from} or {self.names.valid_until}",
+                ),
+            )
+            target_type = "\n    max(loadx_validity_types) AS validity_types,"
         cases = "\n".join(
             f"    WHEN {condition} THEN raise_error({_string('loadx: ' + message)})"
             for condition, message in failures
         )
-        return f"""loadx_source_stats AS (
+        return f"""{self._history()}loadx_source_stats AS (
   SELECT
     count(*) AS source_rows,
     max(typeof({self.date})) AS date_type,
     count_if({has_null}) AS null_rows,
-    count_if({self.date} IS NOT NULL AND {self._parsed_date} IS NULL) AS bad_dates,
+    count_if({self.date} IS NOT NULL AND {self._parsed_date} IS NULL) AS bad_dates,{too_precise}
     max({self._parsed_date}) AS latest_snapshot
   FROM {self.source}
 ),
@@ -269,15 +307,15 @@ loadx_conflicts AS (
   )
 ),
 loadx_target AS (
-  {self._bounds},
+  {self._bounds},{target_type}
     count(*) AS target_rows,
     count_if({q(self.names.active_flag)} AND NOT ({self.is_active})) AS unrecognised
-  FROM {self.target}
+  FROM {self.history}
 ),
 loadx_duplicates AS (
   SELECT count(*) AS duplicated FROM (
     SELECT {self.keys}
-    FROM {self.target}
+    FROM {self.history}
     WHERE {self.is_active}
     GROUP BY {self.keys}
     HAVING count(*) > 1
@@ -357,8 +395,7 @@ loadx_events AS (
             names.delete_flag: "loadx_deleted_next",
             names.row_hash: q(names.row_hash),
             names.insert_date: (
-                f"CASE WHEN {COL_ORIG_VALID_FROM} IS NULL "
-                f"THEN current_timestamp() ELSE {COL_ORIG_INSERT_DATE} END"
+                f"CASE WHEN {COL_ORIG_VALID_FROM} IS NULL THEN current_timestamp() ELSE {COL_ORIG_INSERT_DATE} END"
             ),
             names.latest_record_flag: f"{COL_ROW_NUM} = 1",
         }
@@ -377,7 +414,7 @@ loadx_events AS (
   WHERE {COL_ORIG_VALID_FROM} IS NULL OR NOT ({self.is_active})
 )"""  # -- all identifiers are quoted
         if not self.config.enable_latest_record_flag:
-            return f"{changes}\nSELECT * FROM loadx_changes"
+            return self._write_validity(changes, "SELECT * FROM loadx_changes")
         # A reappearing key takes the latest flag from its last closed version.
         latest = self.names.latest_record_flag
         previous = ", ".join(
@@ -386,14 +423,66 @@ loadx_events AS (
         same_key = " AND ".join(
             f"p.{q(c)} = c.{q(c)}" for c in self.config.business_keys
         )
-        return f"""{changes}
-SELECT * FROM loadx_changes
+        query = f"""SELECT * FROM loadx_changes
 UNION ALL
 SELECT {previous}, 'U'
-FROM {self.target} AS p
+FROM {self.history} AS p
 LEFT SEMI JOIN (SELECT * FROM loadx_changes WHERE {UPSERT_FLAG_COLUMN} = 'I') AS c
   ON {same_key}
 WHERE {q(latest)} AND NOT ({self.is_active})"""  # noqa: S608 -- all identifiers are quoted
+        return self._write_validity(changes, query)
+
+    def _shift(self, value: str, sign: str) -> str:
+        """The next or previous second, or day for dates, unless versions overlap."""
+        if self.config.validity_overlap:
+            return value
+        if self.stored_type == "DATE":
+            return f"date_add({value}, {sign}1)"
+        return f"{value} {sign or '+'} INTERVAL 1 SECOND"
+
+    def _history(self) -> str:
+        """Same as transforms.read_validity: a CTE with the target's rows."""
+        if not self.converts_validity:
+            return ""
+        output, _ = self._output()
+        validity = (self.names.valid_from, self.names.valid_until)
+        others = ", ".join(q(c) for c in output if c not in validity)
+        stored_open_end = f"CAST({self.open_end} AS {self.stored_type})"
+        next_start = self._shift(self.valid_until, "")
+        return f"""-- Target rows, with each version ending when the next one starts
+loadx_history AS (
+  SELECT
+    {others},
+    CAST({self.valid_from} AS TIMESTAMP_LTZ) AS {self.valid_from},
+    CASE WHEN {self.valid_until} <=> {stored_open_end} THEN {self.open_end}
+      ELSE CAST({next_start} AS TIMESTAMP_LTZ) END AS {self.valid_until},
+    CASE WHEN typeof({self.valid_from}) = typeof({self.valid_until})
+      THEN typeof({self.valid_from}) ELSE 'mixed' END AS loadx_validity_types
+  FROM {self.target}
+),
+"""  # -- all identifiers are quoted
+
+    def _write_validity(self, changes: str, query: str) -> str:
+        """Same as transforms.write_validity, applied to the final query."""
+        if not self.converts_validity:
+            return f"{changes}\n{query}"
+        output, _ = self._output()
+        stored = f"CAST({self.valid_until} AS {self.stored_type})"
+        values = {
+            self.names.valid_from: f"CAST({self.valid_from} AS {self.stored_type})",
+            self.names.valid_until: f"CASE WHEN {self.is_active} THEN {stored} ELSE {self._shift(stored, '-')} END",
+        }
+        select = ",\n  ".join(
+            f"{values[c]} AS {q(c)}" if c in values else q(c)
+            for c in [*output, UPSERT_FLAG_COLUMN]
+        )
+        return f"""{changes},
+loadx_output AS (
+{query}
+)
+SELECT
+  {select}
+FROM loadx_output"""  # -- all identifiers are quoted
 
     def _changes_query(self) -> str:
         """The rows to write, used by both the merge and the preview."""
@@ -409,8 +498,7 @@ WHERE {q(latest)} AND NOT ({self.is_active})"""  # noqa: S608 -- all identifiers
         )
         by_key = f"PARTITION BY {self.keys} ORDER BY {self.date}"
         row_number = (
-            f",\n    row_number() OVER (PARTITION BY {self.keys} "
-            f"ORDER BY {self.date} DESC) AS {COL_ROW_NUM}"
+            f",\n    row_number() OVER (PARTITION BY {self.keys} ORDER BY {self.date} DESC) AS {COL_ROW_NUM}"
             if self.config.enable_latest_record_flag
             else ""
         )
@@ -431,7 +519,7 @@ loadx_rows AS (
     OR (s.{self.date} > b.last_valid_from AND s.{self.date} >= b.last_snapshot)
   UNION ALL
   SELECT {target_columns}, t.{self.valid_from}, t.{q(self.names.insert_date)}
-  FROM {self.target} AS t
+  FROM {self.history} AS t
   CROSS JOIN loadx_bounds AS b
   WHERE t.{self.is_active}
 ),

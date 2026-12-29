@@ -12,6 +12,7 @@ from loadx.scd2.config import (
     OPEN_END_DATE,
     SCD2Config,
     SourceType,
+    ValidityType,
 )
 from loadx.scd2.delta import (
     persist_changes,
@@ -57,6 +58,8 @@ class SCD2Loader:
         scd_columns: SCD2ColumnNames | dict[str, str] | None = None,
         enable_latest_record_flag: bool = False,
         source_type: SourceType = SourceType.FULL,
+        validity_type: ValidityType | str = ValidityType.TIMESTAMP,
+        validity_overlap: bool = True,
     ) -> DataFrame:
         """Return the SCD2 history of a snapshot without writing a table.
 
@@ -105,6 +108,14 @@ class SCD2Loader:
                 column is included in the output. ``"incremental"`` for feeds
                 that only contain changed/new records — deletion detection is
                 skipped and ``delete_flag`` is omitted from the output.
+            validity_type: ``"timestamp"`` (default) or ``"date"``, the type of
+                `valid_from` and `valid_until`. With ``"date"``, snapshot dates must
+                not have a time of day.
+            validity_overlap: When `True` (default), a closed version's `valid_until`
+                equals the next version's `valid_from`. When `False`, it is one day
+                earlier for dates and one second earlier for timestamps, which must
+                then be whole seconds. Use the same value, and the same
+                `validity_type`, for every load of a table.
 
         Returns:
             DataFrame with SCD2 columns and transformations applied
@@ -133,6 +144,8 @@ class SCD2Loader:
             scd_columns=scd_columns,
             enable_latest_record_flag=enable_latest_record_flag,
             source_type=source_type,
+            validity_type=validity_type,
+            validity_overlap=validity_overlap,
         )
         changes, _ = self._process(df_src, df_tgt, config)
         return changes
@@ -150,6 +163,8 @@ class SCD2Loader:
         enable_latest_record_flag: bool = False,
         source_type: SourceType = SourceType.FULL,
         add_new_columns: bool = False,
+        validity_type: ValidityType | str = ValidityType.TIMESTAMP,
+        validity_overlap: bool = True,
     ) -> DataFrame:
         """Transform a snapshot/feed and persist its history to a Delta table.
 
@@ -187,6 +202,8 @@ class SCD2Loader:
             scd_columns=scd_columns,
             enable_latest_record_flag=enable_latest_record_flag,
             source_type=source_type,
+            validity_type=validity_type,
+            validity_overlap=validity_overlap,
         )
         target = (
             self.spark.table(table) if self.spark.catalog.tableExists(table) else None
@@ -197,7 +214,9 @@ class SCD2Loader:
             added = new_columns(stored.schema, target.columns)
             target = with_empty_columns(target, added)
         last_snapshot = (
-            read_last_snapshot(self.spark, target_table) if target is not None else None
+            read_last_snapshot(self.spark, target_table, config)
+            if target is not None
+            else None
         )
         changes, latest_snapshot = self._process(df_src, target, config, last_snapshot)
         persist_changes(self.spark, changes, target_table, target, config, added)
@@ -229,6 +248,8 @@ class SCD2Loader:
 
         df = t.prepare_source_data(df_src, config)
 
+        if df_tgt is not None:
+            df_tgt = t.read_validity(df_tgt, config)
         has_target = df_tgt is not None and not df_tgt.isEmpty()
         if has_target and df_tgt is not None:
             t.validate_target(df_tgt, config, source_columns)

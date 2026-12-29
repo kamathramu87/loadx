@@ -65,8 +65,7 @@ def new_columns(source: StructType, target: list[str]) -> list[StructField]:
     other_case = [field.name for field in fields if field.name.lower() in lowered]
     if other_case:
         raise DataValidationError(
-            f"Source columns differ from table columns only in case: {other_case}. "
-            "Rename them to match the table."
+            f"Source columns differ from table columns only in case: {other_case}. Rename them to match the table."
         )
     untyped = [field.name for field in fields if isinstance(field.dataType, NullType)]
     if untyped:

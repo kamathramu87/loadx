@@ -13,6 +13,13 @@ class SourceType(StrEnum):
     INCREMENTAL = "incremental"
 
 
+class ValidityType(StrEnum):
+    """Type of the `valid_from` and `valid_until` columns."""
+
+    TIMESTAMP = "timestamp"
+    DATE = "date"
+
+
 # Constants
 OPEN_END_DATE = datetime(9999, 12, 31)
 DEFAULT_DATE_COLUMN = "snapshot_date"
@@ -119,6 +126,8 @@ class SCD2Config:
     scd_columns: SCD2ColumnNames = field(default_factory=SCD2ColumnNames)
     enable_latest_record_flag: bool = False
     source_type: SourceType = SourceType.FULL
+    validity_type: ValidityType = ValidityType.TIMESTAMP
+    validity_overlap: bool = True
 
     def __post_init__(self) -> None:
         """Initialize default values for optional fields."""
@@ -138,6 +147,8 @@ class SCD2Config:
         scd_columns: SCD2ColumnNames | dict[str, str] | None = None,
         enable_latest_record_flag: bool = False,
         source_type: SourceType = SourceType.FULL,
+        validity_type: ValidityType | str = ValidityType.TIMESTAMP,
+        validity_overlap: bool = True,
     ) -> SCD2Config:
         """Create an SCD2Config instance with coercion and defaults applied.
 
@@ -159,6 +170,11 @@ class SCD2Config:
                 ``"incremental"`` feed. Delete-flag detection is only performed
                 for ``"full"`` sources; the ``delete_flag`` column is omitted
                 entirely for ``"incremental"`` sources.
+            validity_type: Whether `valid_from` and `valid_until` are stored as
+                ``"timestamp"`` or ``"date"``.
+            validity_overlap: When `True`, a closed version's `valid_until` equals the
+                next version's `valid_from`. When `False`, it is one second earlier
+                for timestamps and one day earlier for dates.
         """
         if isinstance(business_keys, str):
             business_keys = [business_keys]
@@ -171,6 +187,14 @@ class SCD2Config:
         else:
             resolved_scd_columns = scd_columns
 
+        try:
+            validity_type = ValidityType(validity_type)
+        except ValueError:
+            valid = [v.value for v in ValidityType]
+            raise ConfigurationError(
+                f"validity_type must be one of {valid}, got {validity_type!r}"
+            ) from None
+
         return SCD2Config(
             business_keys=business_keys,
             date_column=date_column,
@@ -180,4 +204,6 @@ class SCD2Config:
             scd_columns=resolved_scd_columns,
             enable_latest_record_flag=enable_latest_record_flag,
             source_type=source_type,
+            validity_type=validity_type,
+            validity_overlap=validity_overlap,
         )

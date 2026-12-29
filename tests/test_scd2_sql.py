@@ -97,6 +97,18 @@ OPTIONS = {
         },
         "enable_latest_record_flag": True,
     },
+    "dates": {"validity_type": "date"},
+    "dates_without_overlap": {
+        "validity_type": "date",
+        "validity_overlap": False,
+        "open_end_date": datetime(9999, 12, 31, 23, 59, 59),
+        "enable_latest_record_flag": True,
+    },
+    "timestamps_without_overlap": {
+        "validity_overlap": False,
+        "open_end_date": None,
+        "enable_latest_record_flag": True,
+    },
 }
 
 
@@ -175,6 +187,35 @@ def test_duplicate_active_target_rows_are_rejected(spark, dimension):
     spark.sql(f"INSERT INTO {dim.actual} SELECT * FROM {dim.actual}")
     with pytest.raises(Exception, match="more than one active row"):
         dim.run_sql([row(1, "A", 2)])
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"validity_type": "date"}, "has a time of day"),
+        ({"validity_overlap": False}, "has fractions of a second"),
+    ],
+)
+def test_too_precise_dates_are_rejected(dimension, options, message):
+    with pytest.raises(Exception, match=message):
+        dimension(**options).run_sql([(1, "A", 1.0, NOTED, "2024-01-01 10:00:00.5")])
+
+
+def test_changed_validity_type_is_rejected(dimension):
+    dim = dimension()
+    dim.run_sql([row(1, "A", 1)])
+    dim.options["validity_type"] = "date"
+    with pytest.raises(Exception, match="Target has another type than date"):
+        dim.run_sql([row(1, "A", 2)])
+
+
+def test_load_knows_that_sql_created_a_table_without_overlap(spark, dimension):
+    dim = dimension(validity_overlap=False)
+    dim.run_sql([row(1, "A", 1)])
+    df = spark.createDataFrame([row(1, "B", 2)], SCHEMA)
+    with pytest.raises(ConfigurationError, match="validity_overlap"):
+        SCD2Loader(spark).load(df, dim.actual, "id")
+    assert SCD2Loader(spark).load(df, dim.actual, **dim.options).count() == 2
 
 
 @pytest.mark.parametrize("latest_flag", [False, True])
