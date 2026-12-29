@@ -49,7 +49,8 @@ SCD2 has two public entry points on `SCD2Loader`:
 
 ```
 loadx/
-├── __init__.py              # exports CDCLoader, CDCOperations, SCD1Loader, SCD2Loader, OverwriteLoader, SCD2ColumnNames, SourceType, generate_scd2_sql, SCD2Sql
+├── __init__.py              # public exports
+├── declarative.py           # `loadx.table` decorator: maps write_strategy to a loader method
 ├── exceptions.py            # Custom exception hierarchy
 ├── scd2/                    # SCD2 (history) strategy
 │   ├── __init__.py          # exports SCD2Loader
@@ -120,6 +121,7 @@ SCD2Loader.load()
 - **New columns**: `add_new_columns=True` adds missing top-level source columns with `ALTER TABLE`, after all validation has run against the target plus empty columns (`utils/delta.with_empty_columns`). Columns are never dropped or retyped.
 - **Delta loads**: The latest snapshot date is stored in the table property `loadx.last_snapshot_micros`, because a load without changes leaves no other trace of its date. Writers to one dimension must be serialized because the transformation reads the target before the atomic merge.
 - **Change feeds**: `CDCLoader.load_scd2()` marks delete records with `COL_DELETED` and reuses `transforms.build_changes()`, so its tables match full-snapshot loads. Each change is compared with the history of its own key, not a table-wide date, because keys may arrive out of order. `load_scd1()` stores the sequence columns for that comparison and keeps nothing for deleted keys.
+- **`loadx.table`**: A thin layer over the loaders. Valid options come from the loader method's signature, so a new loader parameter needs no change in `declarative.py`.
 - **Generated SQL**: `sql.py` restates the pipeline in SQL, so a change to `transforms.py` semantics needs the same change there. `tests/test_scd2_sql.py` compares its tables with `load()`.
 - **PySpark 3.5 and 4 are both supported**: the dependency groups `spark3` (default) and `spark4` hold matching Delta versions, and CI runs the tests on both.
 - **Python 3.11 is the minimum** and CI tests it alongside 3.13, so avoid syntax and stdlib features added after 3.11.

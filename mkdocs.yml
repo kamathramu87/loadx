@@ -34,4 +34,5 @@ nav:
           - SCD1 (Upsert): api/scd1/loader.md
           - Overwrite: api/overwrite/loader.md
           - Change feed (CDC): api/cdc/loader.md
+      - Declare a table: api/declarative.md
       - Exceptions: api/exceptions.md

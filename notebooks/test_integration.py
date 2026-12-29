@@ -72,6 +72,7 @@ from loadx import (
     SourceType,
     generate_scd2_sql,
 )
+from loadx import table as loadx_table
 from loadx.exceptions import DataValidationError
 from loadx.utils.delta import quote_table
 
@@ -323,6 +324,21 @@ def test_overwrite(new_table):
     require_rows(
         loader.load(rows((6, "US", 60)), table), [(6, "US", 60)], "Whole table"
     )
+
+
+# COMMAND ----------
+
+
+def test_declared_table(new_table):
+    @loadx_table(name=new_table(), primary_key="id", write_strategy="scd2")
+    def dim(day, *rows):
+        source = spark.createDataFrame(rows, "id int, city string")
+        return source.selectExpr("*", f"'2024-01-{day:02d}' AS snapshot_date")
+
+    dim.load(1, (1, "A"), (2, "B"))
+    result = dim.load(2, (1, "C"), (2, "B")).select("id", "city", "active_flag")
+    expected = [(1, "A", False), (1, "C", True), (2, "B", True)]
+    require_rows(result, expected, "Second load")
 
 
 # COMMAND ----------
@@ -610,6 +626,7 @@ scenarios[
 scenarios["SCD1"] = test_scd1
 scenarios["SCD1 snapshots"] = test_scd1_snapshots
 scenarios["Overwrite: whole table and slice"] = test_overwrite
+scenarios["Declared with loadx.table"] = test_declared_table
 scenarios["New source columns"] = test_new_columns
 sql_engines = {"notebook": run_in_notebook}
 if sql_warehouse:

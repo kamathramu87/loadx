@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from loadx.cdc.config import CDCOperations
 from loadx.cdc.loader import CDCLoader
+from loadx.declarative import Table, WriteStrategy, table
 from loadx.overwrite.loader import OverwriteLoader
 from loadx.scd1.loader import SCD1Loader
 from loadx.scd2.config import SCD2ColumnNames, SourceType
@@ -17,5 +18,8 @@ __all__ = [
     "SCD2Loader",
     "SCD2Sql",
     "SourceType",
+    "Table",
+    "WriteStrategy",
     "generate_scd2_sql",
+    "table",
 ]

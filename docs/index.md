@@ -7,6 +7,8 @@ A PySpark library for loading dimension and lookup tables:
 - **Overwrite** (`OverwriteLoader`) replaces a whole table or part of it.
 - **Change feed** (`CDCLoader`) applies insert, update and delete records, with or without history.
 
+You can also [declare the table on a function](#declare-a-table) with `@loadx.table`, giving its primary key and write strategy.
+
 SCD2 history uses valid_from/valid_until date ranges, SHA-256 hash-based change detection, and active/delete flags.
 
 ## Installation
@@ -477,6 +479,68 @@ def apply_changes(batch, batch_id):
 )
 ```
 
+## Declare a table
+
+`@loadx.table` keeps a table's name, primary key and write strategy next to the function
+that returns its rows. It uses the loaders described above, so the results are the same.
+
+```python
+import loadx
+
+
+@loadx.table(
+    name="catalog.schema.dim_employee",
+    primary_key="employee_id",
+    write_strategy="scd2",
+)
+def dim_employee():
+    return spark.table("staging.employee")
+
+
+dim_employee.load()
+```
+
+Decorating the function writes nothing. `dim_employee.load()` runs it, writes the table and
+returns the complete table. `dim_employee()` only returns the function's DataFrame, which
+is useful in tests.
+
+| `write_strategy` | What it does | Same as | Options you must set |
+|---|---|---|---|
+| `"scd1"` | Updates rows in place | `SCD1Loader.load()` | |
+| `"scd2"` | Keeps every version | `SCD2Loader.load()` | |
+| `"overwrite"` | Replaces the table, or part of it with `replace_where` | `OverwriteLoader.load()` | |
+| `"cdc_scd1"` | Applies a change feed without history | `CDCLoader.load_scd1()` | `sequence_columns` |
+| `"cdc_scd2"` | Applies a change feed with history | `CDCLoader.load_scd2()` | `sequence_columns` |
+
+`primary_key` is one column or a list, and is called `business_keys` in the loaders.
+`"overwrite"` does not use a key, so it rejects one.
+
+Give any other option of the loader method in the same place, under the same name:
+
+```python
+@loadx.table(
+    name="catalog.schema.dim_employee",
+    primary_key="employee_id",
+    write_strategy="scd2",
+    date_column="snapshot_date",
+    ignore_columns=["updated_at"],
+    add_new_columns=True,
+)
+def dim_employee(day):
+    return spark.table("staging.employee").where(f"snapshot_date = '{day}'")
+
+
+dim_employee.load("2026-01-31")
+```
+
+Arguments of `load()` are passed to the function. A wrong strategy, an unknown option or a
+missing key raises an error when the function is declared, before any data is read.
+
+**If you know dlt from dltHub:** `primary_key` and the decorator work in a similar way, but
+`write_strategy` is a single word instead of a `write_disposition`, the function must
+`return` one DataFrame instead of using `yield`, and there is no pipeline to run. There is
+no append strategy.
+
 ## New source columns
 
 By default, a load stops with `DataValidationError` when the source has a column that the
@@ -506,6 +570,15 @@ The scripts from `generate_scd2_sql()` do not add columns. Run
 `ALTER TABLE ... ADD COLUMNS` before using a script with a new column.
 
 ## API Reference
+
+### `loadx.table(...)`
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `name` | `str` | — | Unquoted `table`, `schema.table` or `catalog.schema.table` |
+| `write_strategy` | `WriteStrategy` or `str` | — | `"scd1"`, `"scd2"`, `"overwrite"`, `"cdc_scd1"` or `"cdc_scd2"` |
+| `primary_key` | `list[str]` or `str` or `None` | `None` | Columns that uniquely identify a row. Required except for `"overwrite"` |
+| other options | | | Any other parameter of the loader method that the strategy uses |
 
 ### `SCD2Loader(spark_session=None)`
 
