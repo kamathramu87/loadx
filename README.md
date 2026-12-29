@@ -40,27 +40,10 @@ In a Databricks notebook, run this in its own cell. Databricks provides Spark, a
 loadx works with PySpark 3.5 (from 3.5.6) and 4. Outside Databricks, use the delta-spark
 release that matches your PySpark version. PySpark 4 needs Java 17 or later.
 
-The next release requires Python 3.11 or later; 0.1.1 also supports 3.9 and 3.10.
-
-The latest PyPI release, 0.1.1, does not include `load()` or the other changes listed
-under "Unreleased" in the [changelog](HISTORY.md). Until the next release, install from `main`
-to use them with the commands below. In 0.1.1, `transform()` is called `slowly_changing_dimension()`.
-
-```bash
-# pip
-pip install "git+https://github.com/kamathramu87/loadx.git@main"
-
-# uv, in a project
-uv add "loadx @ git+https://github.com/kamathramu87/loadx.git@main"
-
-# uv, in an existing virtual environment
-uv pip install "git+https://github.com/kamathramu87/loadx.git@main"
-
-# Poetry
-poetry add "git+https://github.com/kamathramu87/loadx.git#main"
-```
-
-In a Databricks notebook, use `%pip install --no-deps` with the same address as pip.
+Python 3.11 or later is required. If you are upgrading from 0.1.1, read the
+[changelog](https://github.com/kamathramu87/loadx/blob/main/HISTORY.md) first:
+`slowly_changing_dimension()` is now `transform()`, and change hashes are calculated
+differently.
 
 ## Quick start
 
@@ -145,7 +128,7 @@ Use a Delta-enabled Spark session and an existing schema with create/write
 permissions. Pass an unquoted table, schema.table, or catalog.schema.table name.
 Existing targets must have compatible business and SCD2 columns; their
 `snapshot_date` column is optional. Pass `add_new_columns=True` to add new source columns to an
-existing table; see [new source columns](docs/index.md#new-source-columns). Serialize
+existing table; see [new source columns](https://kamathramu87.github.io/loadx/#new-source-columns). Serialize
 writers for each dimension because transformation reads precede the atomic merge.
 `load()` records the latest snapshot date in the table property
 `loadx.last_snapshot_micros`, so any batch older than the last load raises
@@ -165,7 +148,7 @@ history = loader.load(past, "catalog.schema.dim_employee_history", "employee_id"
 ```
 
 Load the oldest history first, because snapshots older than the last load are not
-added later. See [history load](docs/index.md#history-load) for the rules.
+added later. See [history load](https://kamathramu87.github.io/loadx/#history-load) for the rules.
 
 ### Generate SQL
 
@@ -186,7 +169,7 @@ print(script.preview)  # a read-only query showing what the load would change
 ```
 
 The same script does the first load and every later one. The preview needs an existing
-target table. See [Generate SQL](docs/index.md#generate-sql) for the limits.
+target table. See [Generate SQL](https://kamathramu87.github.io/loadx/#generate-sql) for the limits.
 
 ### Databricks bundle integration job
 
@@ -221,7 +204,7 @@ when deploying. The `dev` target skips those scenarios by default.
 
 The `free` target runs the same job on a Databricks Free Edition workspace, from the
 `Databricks integration` GitHub workflow. See
-[CONTRIBUTING.md](CONTRIBUTING.md#running-the-integration-tests-on-databricks-free-edition)
+[CONTRIBUTING.md](https://github.com/kamathramu87/loadx/blob/main/CONTRIBUTING.md#running-the-integration-tests-on-databricks-free-edition)
 for the setup.
 
 Deployment builds a fresh wheel in `dist/bundle/` and synchronizes it with the
@@ -258,7 +241,7 @@ Snapshot dates can be Spark dates, timestamps, timestamps without a time zone, o
 strings parseable as timestamps. They are normalized to `TimestampType` before
 validation and ordering. Dates and values without an explicit offset use the
 Spark session time zone; malformed strings and unsupported types raise
-`DataValidationError`. See [input validation](docs/index.md#input-validation).
+`DataValidationError`. See [input validation](https://kamathramu87.github.io/loadx/#input-validation).
 
 With `enable_latest_record_flag=True`, pass the full target history with all SCD2
 columns. A reappearing key emits an update clearing the previous closed version's
@@ -266,7 +249,7 @@ latest flag as well as an insert for the new version.
 
 Hashes now use structured JSON with explicit nulls, excluding business keys and
 ignored columns. This changes stored hash values from earlier releases; see
-[hash compatibility](docs/index.md#hash-compatibility) before comparing persisted
+[hash compatibility](https://kamathramu87.github.io/loadx/#hash-compatibility) before comparing persisted
 hashes outside the loader.
 
 ## SCD2 output columns
@@ -393,7 +376,7 @@ have the same time. For `load_scd2()`, the first column must be the time of the 
 and becomes `valid_from`.
 
 Repeating a batch changes nothing. Insert and update records must hold the complete new
-row. See [change feeds](docs/index.md#apply-a-change-feed-cdc) for operation codes, late
+row. See [change feeds](https://kamathramu87.github.io/loadx/#apply-a-change-feed-cdc) for operation codes, late
 changes, streaming and continuing an existing table.
 
 ## Documentation

@@ -40,27 +40,10 @@ In a Databricks notebook, run this in its own cell. Databricks provides Spark, a
 loadx works with PySpark 3.5 (from 3.5.6) and 4. Outside Databricks, use the delta-spark
 release that matches your PySpark version. PySpark 4 needs Java 17 or later.
 
-The next release requires Python 3.11 or later; 0.1.1 also supports 3.9 and 3.10.
-
-The latest PyPI release, 0.1.1, does not include `load()` or the other changes listed
-under "Unreleased" in the [changelog](https://github.com/kamathramu87/loadx/blob/main/HISTORY.md). Until the next release, install from `main`
-to use them with the commands below. In 0.1.1, `transform()` is called `slowly_changing_dimension()`.
-
-```bash
-# pip
-pip install "git+https://github.com/kamathramu87/loadx.git@main"
-
-# uv, in a project
-uv add "loadx @ git+https://github.com/kamathramu87/loadx.git@main"
-
-# uv, in an existing virtual environment
-uv pip install "git+https://github.com/kamathramu87/loadx.git@main"
-
-# Poetry
-poetry add "git+https://github.com/kamathramu87/loadx.git#main"
-```
-
-In a Databricks notebook, use `%pip install --no-deps` with the same address as pip.
+Python 3.11 or later is required. If you are upgrading from 0.1.1, read the
+[changelog](https://github.com/kamathramu87/loadx/blob/main/HISTORY.md) first:
+`slowly_changing_dimension()` is now `transform()`, and change hashes are calculated
+differently.
 
 ## Quick Start
 
