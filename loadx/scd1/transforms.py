@@ -4,25 +4,40 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pyspark.sql.functions as f
+from pyspark.sql.window import Window
 
 from loadx.exceptions import (
     BusinessKeysEmptyError,
+    ConfigurationError,
     DataValidationError,
     EmptyDataExceptionError,
 )
+from loadx.scd2.transforms import cols, snapshot_timestamp
 from loadx.utils.delta import quote_identifier, validate_no_map_columns
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame
 
 MAX_REPORTED_KEYS = 5
+COL_RANK = "_loadx_rank"
 
 
-def prepare_source(df_src: DataFrame, business_keys: list[str]) -> DataFrame:
-    """Validate the source and collapse exact duplicates to one row per key."""
+def prepare_source(
+    df_src: DataFrame, business_keys: list[str], date_column: str | None = None
+) -> DataFrame:
+    """Validate the source and reduce it to one row per key.
+
+    Exact duplicates are collapsed. With `date_column`, only the newest row of each
+    key is kept.
+    """
     if not business_keys:
         raise BusinessKeysEmptyError
-    missing = [c for c in business_keys if c not in df_src.columns]
+    if date_column in business_keys:
+        raise ConfigurationError(
+            f"date_column {date_column!r} cannot also be a business key"
+        )
+    required = [*business_keys, *([] if date_column is None else [date_column])]
+    missing = [c for c in required if c not in df_src.columns]
     if missing:
         raise DataValidationError(f"Missing required columns: {missing}")
     validate_no_map_columns(df_src.schema)
@@ -35,13 +50,38 @@ def prepare_source(df_src: DataFrame, business_keys: list[str]) -> DataFrame:
         raise DataValidationError(
             f"Source has rows with a null value in business keys {business_keys}"
         )
+    if date_column is not None:
+        rows = _newest_rows(rows, business_keys, date_column)
     conflicts = duplicate_keys(rows, business_keys)
+    if conflicts and date_column is not None:
+        raise DataValidationError(
+            f"Source has different rows for the same business key and newest "
+            f"{date_column}, e.g. {conflicts}, so the latest one is unknown."
+        )
     if conflicts:
         raise DataValidationError(
             f"Source has different rows for the same business key, e.g. {conflicts}. "
-            "SCD1 keeps one row per key, so pass only the latest row for each key."
+            "SCD1 keeps one row per key. If the source holds several snapshots, set "
+            "date_column to keep the newest row for each key."
         )
     return rows
+
+
+def _newest_rows(
+    df: DataFrame, business_keys: list[str], date_column: str
+) -> DataFrame:
+    """Keep the rows with the newest date of each key, including ties."""
+    snapshot_date = snapshot_timestamp(df, date_column)
+    if not df.filter(snapshot_date.isNull()).isEmpty():
+        raise DataValidationError(
+            f"Source has rows with a null value in date_column {date_column!r}"
+        )
+    window = Window.partitionBy(*cols(business_keys)).orderBy(snapshot_date.desc())
+    return (
+        df.withColumn(COL_RANK, f.rank().over(window))
+        .filter(f.col(COL_RANK) == 1)
+        .drop(COL_RANK)
+    )
 
 
 def validate_target(df_tgt: DataFrame, business_keys: list[str]) -> None:

@@ -161,7 +161,12 @@ def validate_column_names(columns: list[str], config: SCD2Config) -> None:
 
 
 def normalize_snapshot_dates(df_src: DataFrame, date_column: str) -> DataFrame:
-    """Normalize supported snapshot dates to Spark's TimestampType.
+    """Normalize supported snapshot dates to Spark's TimestampType."""
+    return df_src.withColumn(date_column, snapshot_timestamp(df_src, date_column))
+
+
+def snapshot_timestamp(df_src: DataFrame, date_column: str) -> Column:
+    """Validate the snapshot dates and return them as a timestamp expression.
 
     Accept dates, timestamps (with or without a time zone), and strings parsed
     by Spark's timestamp cast. Dates, naive strings and timestamp_ntz values
@@ -176,10 +181,9 @@ def normalize_snapshot_dates(df_src: DataFrame, date_column: str) -> DataFrame:
             f"Snapshot date column {date_column!r} must be date, timestamp, "
             f"timestamp_ntz or string; got {date_type.simpleString()}"
         )
-    if isinstance(date_type, TimestampType):
-        return df_src
-
     date_value = col(date_column)
+    if isinstance(date_type, TimestampType):
+        return date_value
     if isinstance(date_type, StringType):
         # TRY_CAST returns null on parse failure regardless of ANSI settings.
         normalized = f.expr(
@@ -190,9 +194,8 @@ def normalize_snapshot_dates(df_src: DataFrame, date_column: str) -> DataFrame:
                 f"Snapshot date column {date_column!r} contains a value that "
                 "cannot be parsed as a timestamp"
             )
-    else:
-        normalized = date_value.cast(TimestampType())
-    return df_src.withColumn(date_column, normalized)
+        return normalized
+    return date_value.cast(TimestampType())
 
 
 def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> int:

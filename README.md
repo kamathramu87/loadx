@@ -227,7 +227,8 @@ tables in cleanup. The checks cover:
 
 - SCD2: creation, version updates, composite keys, replay, deletion and reappearance,
   incremental feeds, custom metadata, null open-end dates and pre-created targets.
-- SCD1: updates, inserts, null values, replay and keys absent from the source.
+- SCD1: updates, inserts, null values, replay, keys absent from the source, and several
+  snapshots in one load.
 - Overwrite: the whole table and a `replace_where` slice.
 - Generated SQL: the same rows as `load()` after each of four snapshots, and the preview.
   The script runs on the job's serverless compute, not in a SQL warehouse.
@@ -288,9 +289,27 @@ The first call creates the table. Later calls update rows whose values changed a
 insert new keys. Keys missing from the source stay in the table, so the source can hold
 all rows or only the changed ones. Rows are never deleted.
 
-The source needs one row per key. Exact duplicates are collapsed, and different rows for
-the same key raise `DataValidationError`. The table gets the source columns only; no
-date, hash or flag columns are added.
+Without `date_column`, the source needs one row per key. Exact duplicates are collapsed,
+and different rows for the same key raise `DataValidationError`. The table gets the
+source columns only; no date, hash or flag columns are added.
+
+### Load several snapshots in one call
+
+Set `date_column` when the source holds more than one snapshot:
+
+```python
+scd1.load(
+    df_all_snapshots,
+    "catalog.schema.dim_customer",
+    "customer_id",
+    date_column="snapshot_date",
+)
+```
+
+The newest row of each key is written to the table, including `snapshot_date`. A key
+missing from the latest snapshot keeps its last known row. A row older than the stored
+one is skipped, so loading snapshots together or one by one, in any order, gives the same
+table. Loading the same date again replaces the row, so you can correct a snapshot.
 
 ## Replace a table or part of it (overwrite)
 

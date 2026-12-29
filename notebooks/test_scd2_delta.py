@@ -274,6 +274,28 @@ def test_scd1(new_table):
 # COMMAND ----------
 
 
+def test_scd1_snapshots(new_table):
+    table = new_table()
+
+    def load(*rows):
+        source = spark.createDataFrame(rows, "id int, day string, city string")
+        source = source.selectExpr("id", "to_date(day) AS day", "city")
+        result = SCD1Loader(spark).load(source, table, "id", date_column="day")
+        return result.selectExpr("id", "string(day) AS day", "city")
+
+    # Key 2 is missing from the second snapshot.
+    first = load((1, "2024-01-02", "B"), (1, "2024-01-01", "A"), (2, "2024-01-01", "C"))
+    expected = [(1, "2024-01-02", "B"), (2, "2024-01-01", "C")]
+    require_rows(first, expected, "Two snapshots")
+    # The older row is skipped and the newer one is applied.
+    second = load((1, "2024-01-01", "A"), (2, "2024-01-03", "D"))
+    expected = [(1, "2024-01-02", "B"), (2, "2024-01-03", "D")]
+    require_rows(second, expected, "Late and new snapshots")
+
+
+# COMMAND ----------
+
+
 def test_overwrite(new_table):
     table = new_table()
     loader = OverwriteLoader(spark)
@@ -497,6 +519,7 @@ scenarios[
     "SCD2: empty target, optional snapshot_date, conflicting input"
 ] = test_scd2_existing_empty_target_and_invalid_batch
 scenarios["SCD1"] = test_scd1
+scenarios["SCD1 snapshots"] = test_scd1_snapshots
 scenarios["Overwrite: whole table and slice"] = test_overwrite
 for incremental in (False, True):
     scenarios[f"Generated SQL matches load(): incremental={incremental}"] = partial(
