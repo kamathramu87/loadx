@@ -1,4 +1,5 @@
 """Delta persistence for the SCD1 loader."""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

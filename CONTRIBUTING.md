@@ -102,6 +102,22 @@ The test tables go in the `workspace.default` schema and are dropped after each
 scenario. The workflow logs are public, so avoid printing account details in them. For
 a failed run, open the job in Databricks to see which scenario failed.
 
+## Security checks and dependency updates
+
+The `Security` workflow runs on every pull request, on every merge and each Monday:
+
+- `make audit` compares every package in `uv.lock` with the known vulnerabilities on PyPI.
+- CodeQL scans the Python code and the workflows. Its findings are on the repository's
+  Security tab.
+
+Dependabot (`.github/dependabot.yml`) opens weekly pull requests that update the Python
+packages, GitHub Actions and pre-commit hooks. CI tests them like any other pull request,
+and nothing merges by itself. Major versions of PySpark and Delta are left out, because
+the `spark3` and `spark4` groups each stay on one.
+
+If `make audit` fails, run `uv lock --upgrade-package <name>` for the package it names,
+and raise the limit in `pyproject.toml` if that holds the fix back.
+
 ## Publishing releases
 
 Update the version in `pyproject.toml` before releasing; PyPI versions cannot be

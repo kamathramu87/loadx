@@ -1,4 +1,5 @@
 """Append strategy: add rows and leave the existing ones alone."""
+
 from __future__ import annotations
 
 import logging

@@ -1,4 +1,5 @@
 """Declare a table's key and write strategy on the function that returns its rows."""
+
 from __future__ import annotations
 
 import inspect

@@ -1,4 +1,5 @@
 """add_new_columns against real local Delta tables."""
+
 from __future__ import annotations
 
 import pyspark.sql.functions as f

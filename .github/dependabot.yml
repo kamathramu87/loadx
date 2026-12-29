@@ -1,0 +1,44 @@
+# Weekly pull requests that keep dependencies current. Security fixes do not wait for
+# this schedule: GitHub opens those when an alert appears, if "Dependabot security
+# updates" is on in the repository settings.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    # Skip releases younger than a week, since a hijacked release is usually found by then.
+    cooldown:
+      default-days: 7
+    ignore:
+      # The spark3 and spark4 groups each stay on one major version on purpose.
+      - dependency-name: pyspark
+        update-types: ["version-update:semver-major"]
+      - dependency-name: delta-spark
+        update-types: ["version-update:semver-major"]
+    groups:
+      python:
+        patterns: ["*"]
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      hooks:
+        patterns: ["*"]

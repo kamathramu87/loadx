@@ -1,4 +1,5 @@
 """Overwrite strategy: replace a whole table or one slice of it."""
+
 from __future__ import annotations
 
 import logging

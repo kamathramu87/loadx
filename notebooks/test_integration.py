@@ -643,12 +643,12 @@ def test_cdc_from_delta_change_data_feed(new_table):
 scenarios: dict[str, Callable] = {}
 for incremental in (False, True):
     for custom in (False, True):
-        scenarios[
-            f"SCD2: incremental={incremental}, custom_metadata={custom}"
-        ] = partial(test_scd2_history, custom=custom, incremental=incremental)
-scenarios[
-    "SCD2: empty target, optional snapshot_date, conflicting input"
-] = test_scd2_existing_empty_target_and_invalid_batch
+        scenarios[f"SCD2: incremental={incremental}, custom_metadata={custom}"] = (
+            partial(test_scd2_history, custom=custom, incremental=incremental)
+        )
+scenarios["SCD2: empty target, optional snapshot_date, conflicting input"] = (
+    test_scd2_existing_empty_target_and_invalid_batch
+)
 scenarios["SCD1"] = test_scd1
 scenarios["SCD1 snapshots"] = test_scd1_snapshots
 scenarios["Overwrite: whole table and slice"] = test_overwrite

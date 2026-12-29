@@ -1,4 +1,5 @@
 """Validation and preparation of change feed records."""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

@@ -1,4 +1,5 @@
 """Generated SQL must produce the same Delta table as SCD2Loader.load()."""
+
 from __future__ import annotations
 
 import random
