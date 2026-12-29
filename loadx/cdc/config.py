@@ -84,12 +84,14 @@ class CDCFeed:
         repeated = sorted({c for c in roles if roles.count(c) > 1})
         if repeated:
             raise ConfigurationError(
-                f"business_keys, sequence_columns and operation_column must be different columns, repeated: {repeated}"
+                "business_keys, sequence_columns and operation_column must be "
+                f"different columns, repeated: {repeated}"
             )
         dropped = [c for c in roles if c in self.non_copy_fields]
         if dropped:
             raise ConfigurationError(
-                f"non_copy_fields cannot include business keys, sequence columns or the operation column: {dropped}"
+                "non_copy_fields cannot include business keys, sequence columns or "
+                f"the operation column: {dropped}"
             )
 
     @classmethod

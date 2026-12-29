@@ -70,5 +70,8 @@ def _is_newer(sequence: list[str]) -> str:
     """Compare sequence columns in order; rows without a stored value are oldest."""
     condition = "FALSE"
     for column in reversed(sequence):
-        condition = f"(t.{column} IS NULL OR s.{column} > t.{column} OR (s.{column} = t.{column} AND {condition}))"
+        condition = (
+            f"(t.{column} IS NULL OR s.{column} > t.{column} "
+            f"OR (s.{column} = t.{column} AND {condition}))"
+        )
     return condition

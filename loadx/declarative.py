@@ -91,7 +91,8 @@ class Table(Generic[P]):
         # Not isinstance: Spark Connect has a DataFrame class of its own.
         if not hasattr(rows, "sparkSession"):
             raise ConfigurationError(
-                f"The function for table {self.name!r} must return a Spark DataFrame, got {type(rows).__name__}"
+                f"The function for table {self.name!r} must return a Spark DataFrame, "
+                f"got {type(rows).__name__}"
             )
         loader, method = _LOADERS[self.write_strategy]
         options = dict(self.options)
@@ -157,7 +158,8 @@ def table(
     def decorate(function: Callable[P, DataFrame]) -> Table[P]:
         if inspect.isgeneratorfunction(function):
             raise ConfigurationError(
-                f"The function for table {name!r} must return one DataFrame. Use return instead of yield"
+                f"The function for table {name!r} must return one DataFrame. "
+                "Use return instead of yield"
             )
         return Table(function, name, keys, strategy, options)
 
@@ -198,7 +200,8 @@ def _validate_options(strategy: WriteStrategy, options: dict[str, Any]) -> None:
     unknown = [name for name in options if name not in valid]
     if unknown:
         raise ConfigurationError(
-            f"Unknown options for write_strategy {strategy.value!r}: {unknown}. Valid options are {list(valid)}"
+            f"Unknown options for write_strategy {strategy.value!r}: {unknown}. "
+            f"Valid options are {list(valid)}"
         )
     missing = [
         name
