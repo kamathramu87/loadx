@@ -6,10 +6,11 @@ from uuid import uuid4
 
 from loadx.exceptions import DataValidationError
 from loadx.scd2.config import UPSERT_FLAG_COLUMN
-from loadx.utils.delta import quote_identifier, quote_table
+from loadx.utils.delta import add_columns, quote_identifier, quote_table
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
+    from pyspark.sql.types import StructField
 
     from loadx.scd2.config import SCD2Config
 
@@ -39,8 +40,12 @@ def persist_changes(
     target_table: str,
     target: DataFrame | None,
     config: SCD2Config,
+    added: list[StructField],
 ) -> None:
-    """Create the table from the first changes, or merge them into an existing one."""
+    """Create the table from the first changes, or merge them into an existing one.
+
+    `added` lists the columns of `target` that the stored table does not have yet.
+    """
     if target is None:
         # Spark Connect runtimes may reject the "errorifexists" alias.
         changes.drop(UPSERT_FLAG_COLUMN).write.format("delta").mode(
@@ -60,6 +65,7 @@ def persist_changes(
         config.business_keys,
         config.scd_columns.valid_from,
         target.columns,
+        added,
     )
 
 
@@ -70,6 +76,7 @@ def merge_changes(
     business_keys: list[str],
     valid_from: str,
     target_columns: list[str],
+    added: list[StructField] | None = None,
 ) -> None:
     """Apply SCD2 operations atomically, retaining rows absent from the changes.
 
@@ -82,6 +89,8 @@ def merge_changes(
         raise DataValidationError(
             f"Merge source is missing target columns: {sorted(missing)}"
         )
+    # Only after every check, so that a rejected load leaves the table as it was.
+    add_columns(spark, target_table, added or [])
     view = f"loadx_scd2_{uuid4().hex}"
     condition = " AND ".join(
         f"t.{quote_identifier(c)} = s.{quote_identifier(c)}"

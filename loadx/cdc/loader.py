@@ -15,7 +15,13 @@ from loadx.scd1.transforms import validate_target as validate_scd1_target
 from loadx.scd2 import transforms as t
 from loadx.scd2.config import OPEN_END_DATE, SCD2Config
 from loadx.scd2.delta import persist_changes, read_last_snapshot
-from loadx.utils.delta import quote_table, validate_same_columns
+from loadx.utils.delta import (
+    add_columns,
+    new_columns,
+    quote_table,
+    validate_same_columns,
+    with_empty_columns,
+)
 from loadx.utils.spark_factory import SparkSessionFactory
 
 if TYPE_CHECKING:
@@ -56,6 +62,7 @@ class CDCLoader:
         operation_column: str = DEFAULT_OPERATION_COLUMN,
         operations: CDCOperations | None = None,
         non_copy_fields: list[str] | None = None,
+        add_new_columns: bool = False,
     ) -> DataFrame:
         """Apply changes to a table with one current row per key and return the table.
 
@@ -82,6 +89,11 @@ class CDCLoader:
             operations: Meaning of the values in `operation_column`. The default
                 covers common tools; see `CDCOperations`.
             non_copy_fields: Source columns to leave out of the table.
+            add_new_columns: Add source columns that the table lacks, instead of
+                raising an error. Rows already in the table get nulls there until
+                a change updates them.
+                Needs permission to alter the table. Columns are never removed and
+                their types never change.
 
         Returns:
             The complete persisted table
@@ -107,9 +119,13 @@ class CDCLoader:
 
         if self.spark.catalog.tableExists(table):
             target = self.spark.table(table)
-            validate_same_columns(latest.drop(COL_IS_DELETE).columns, target.columns)
+            rows = latest.drop(COL_IS_DELETE)
+            added = new_columns(rows.schema, target.columns) if add_new_columns else []
+            target = with_empty_columns(target, added)
+            validate_same_columns(rows.columns, target.columns)
             validate_scd1_target(target, feed.business_keys)
             logger.info("Merging changes into %s", table)
+            add_columns(self.spark, target_table, added)
             merge_latest(
                 self.spark,
                 latest,
@@ -136,6 +152,7 @@ class CDCLoader:
         open_end_date: datetime | None = OPEN_END_DATE,
         scd_columns: SCD2ColumnNames | dict[str, str] | None = None,
         enable_latest_record_flag: bool = False,
+        add_new_columns: bool = False,
     ) -> DataFrame:
         """Apply changes to a table that keeps every version and return the table.
 
@@ -168,6 +185,11 @@ class CDCLoader:
             scd_columns: Other names for the SCD2 columns; see `SCD2ColumnNames`.
             enable_latest_record_flag: Add a column marking the latest version of
                 each key. Set it from the first load.
+            add_new_columns: Add source columns that the table lacks, instead of
+                raising an error. Rows already in the table get nulls there. A
+                change with a value in a new column starts a new version.
+                Needs permission to alter the table. Columns are never removed and
+                their types never change.
 
         Returns:
             The complete persisted table
@@ -209,8 +231,14 @@ class CDCLoader:
         source_columns = [name for name in stored if name != config.date_column]
 
         target = None
+        added = []
         if self.spark.catalog.tableExists(table):
             target = self.spark.table(table)
+            if add_new_columns:
+                added = new_columns(
+                    df_changes.select(*t.cols(source_columns)).schema, target.columns
+                )
+                target = with_empty_columns(target, added)
             t.validate_target(target, config, source_columns)
             last_snapshot = read_last_snapshot(self.spark, target_table)
             rows = c.add_target_versions(
@@ -218,5 +246,7 @@ class CDCLoader:
             )
         operations_to_merge = t.build_changes(rows, target, config, source_columns)
         logger.info("Writing changes to %s", table)
-        persist_changes(self.spark, operations_to_merge, target_table, target, config)
+        persist_changes(
+            self.spark, operations_to_merge, target_table, target, config, added
+        )
         return self.spark.table(table)

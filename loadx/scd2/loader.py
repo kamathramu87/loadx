@@ -18,7 +18,11 @@ from loadx.scd2.delta import (
     read_last_snapshot,
     record_last_snapshot,
 )
-from loadx.utils.delta import quote_table
+from loadx.utils.delta import (
+    new_columns,
+    quote_table,
+    with_empty_columns,
+)
 from loadx.utils.spark_factory import SparkSessionFactory
 
 if TYPE_CHECKING:
@@ -145,6 +149,7 @@ class SCD2Loader:
         scd_columns: SCD2ColumnNames | dict[str, str] | None = None,
         enable_latest_record_flag: bool = False,
         source_type: SourceType = SourceType.FULL,
+        add_new_columns: bool = False,
     ) -> DataFrame:
         """Transform a snapshot/feed and persist its history to a Delta table.
 
@@ -156,8 +161,14 @@ class SCD2Loader:
         target_table is an unquoted table, schema.table, or catalog.schema.table
         name; the schema must already exist. New tables omit upsert_flag. Existing
         tables must contain the configured SCD2 metadata and compatible business
-        columns; schema evolution is not performed. A snapshot_date column is
-        optional in existing targets. Other options match transform().
+        columns. A snapshot_date column is optional in existing targets. Other
+        options match transform().
+
+        With add_new_columns, source columns that the table lacks are added to it
+        instead of raising an error. Versions already in the table get nulls there,
+        so each key with a value in a new column gets a new version, unless the
+        column is in ignore_columns. Columns are never removed and their types
+        never change.
 
         Requires a Delta-enabled Spark session (such as Databricks). Serialize
         writers to each dimension: transformation reads precede the atomic merge.
@@ -180,11 +191,16 @@ class SCD2Loader:
         target = (
             self.spark.table(table) if self.spark.catalog.tableExists(table) else None
         )
+        added = []
+        if target is not None and add_new_columns:
+            stored = df_src.drop(*(config.non_copy_fields or []), date_column)
+            added = new_columns(stored.schema, target.columns)
+            target = with_empty_columns(target, added)
         last_snapshot = (
             read_last_snapshot(self.spark, target_table) if target is not None else None
         )
         changes, latest_snapshot = self._process(df_src, target, config, last_snapshot)
-        persist_changes(self.spark, changes, target_table, target, config)
+        persist_changes(self.spark, changes, target_table, target, config, added)
         # Recorded after the data: if this fails, repeating the load is harmless.
         if latest_snapshot != last_snapshot:
             record_last_snapshot(self.spark, target_table, latest_snapshot)
