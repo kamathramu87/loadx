@@ -39,10 +39,41 @@
   box-shadow: none;
 }
 
-/* Drop the default book icon: the site name is the logo. */
-.md-header__button.md-logo,
+/* The logo already spells the site name, so it replaces the name in the header. */
 .md-nav__title .md-nav__button.md-logo {
   display: none;
+}
+
+.md-header__button.md-logo img {
+  height: 1.5rem;
+}
+
+[data-md-color-scheme="slate"] .md-header__button.md-logo img {
+  content: url("../assets/logo/logo-dark.svg");
+}
+
+@media screen and (min-width: 76.25em) {
+  .md-header__topic:first-child {
+    visibility: hidden;
+  }
+}
+
+/* Narrow screens have a menu button in place of the logo. */
+@media screen and (max-width: 76.2344em) {
+  .md-header__topic:first-child .md-ellipsis {
+    background: url("../assets/logo/logo-light.svg") left center / auto 1.4rem no-repeat;
+    color: transparent;
+    min-width: 5.5rem;
+  }
+
+  [data-md-color-scheme="slate"] .md-header__topic:first-child .md-ellipsis {
+    background-image: url("../assets/logo/logo-dark.svg");
+  }
+}
+
+.md-typeset .loadx-logo img {
+  height: 3.4rem;
+  vertical-align: bottom;
 }
 
 .md-search__form {
