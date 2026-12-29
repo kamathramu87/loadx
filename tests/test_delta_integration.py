@@ -223,3 +223,15 @@ def test_columns_with_dots_and_backticks(spark, table):
         (2, "B", JAN(1), JAN(2), False),
         (2, "B", JAN(3), OPEN, True),
     ]
+
+
+@pytest.mark.parametrize("source_type", SOURCE_TYPES)
+def test_current_timestamp_as_snapshot_date(spark, table, source_type):
+    """Spark evaluates it again in every query, but a load must use one value."""
+    loader = SCD2Loader(spark)
+    keys = spark.createDataFrame([(1, "A"), (2, "B")], "id int, city string")
+    source = keys.withColumn("snapshot_date", f.current_timestamp())
+    for _ in range(2):
+        result = loader.load(source, table, "id", source_type=source_type)
+        assert result.filter("active_flag").count() == 2
+        assert result.count() == 2
