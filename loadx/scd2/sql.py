@@ -208,7 +208,7 @@ class _SqlBuilder:
     greatest(
       max({self.valid_from}),
       max(CASE WHEN NOT ({self.is_active}) THEN {self.valid_until} END)
-    ) AS last_snapshot"""  # -- all identifiers are quoted
+    ) AS last_snapshot"""
 
     def _create_table(self) -> str:
         types = {
@@ -226,7 +226,7 @@ SELECT
   {self._column_list(self._parsed_date)},
   {scd}
 FROM {self.source}
-WHERE false"""  # -- all identifiers are quoted
+WHERE false"""  # noqa: S608 -- all identifiers are quoted
 
     def _checks(self) -> str:
         """CTEs ending in loadx_bounds, which every later step reads.
@@ -457,7 +457,7 @@ loadx_events AS (
     CASE WHEN {COL_ORIG_VALID_FROM} IS NULL THEN 'I' ELSE 'U' END AS {UPSERT_FLAG_COLUMN}
   FROM loadx_versions
   WHERE {COL_ORIG_VALID_FROM} IS NULL OR NOT ({self.is_active})
-)"""  # -- all identifiers are quoted
+)"""  # noqa: S608 -- all identifiers are quoted
         if not self.config.enable_latest_record_flag:
             return self._write_validity(changes, "SELECT * FROM loadx_changes")
         # A reappearing key takes the latest flag from its last closed version.
@@ -503,7 +503,7 @@ loadx_history AS (
       ELSE CAST({next_start} AS TIMESTAMP_LTZ) END AS {self.valid_until}
   FROM {self.target}
 ),
-"""  # -- all identifiers are quoted
+"""  # noqa: S608 -- all identifiers are quoted
 
     def _write_validity(self, changes: str, query: str) -> str:
         """Same as transforms.write_validity, applied to the final query."""
@@ -525,7 +525,7 @@ loadx_output AS (
 )
 SELECT
   {select}
-FROM loadx_output"""  # -- all identifiers are quoted
+FROM loadx_output"""  # noqa: S608 -- all identifiers are quoted
 
     def _changes_query(self) -> str:
         """The rows to write, used by both the merge and the preview."""
@@ -615,4 +615,4 @@ WHEN MATCHED AND s.{UPSERT_FLAG_COLUMN} = 'U' THEN UPDATE SET
   {assignments}
 WHEN NOT MATCHED AND s.{UPSERT_FLAG_COLUMN} = 'I' THEN INSERT
   ({", ".join(q(c) for c in output)})
-  VALUES ({", ".join(f"s.{q(c)}" for c in output)})"""  # -- all identifiers are quoted
+  VALUES ({", ".join(f"s.{q(c)}" for c in output)})"""  # noqa: S608 -- all identifiers are quoted

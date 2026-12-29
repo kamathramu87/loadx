@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: "v4.5.0"
+    rev: "v6.0.0"
     hooks:
       - id: check-case-conflict
       - id: check-merge-conflict
@@ -10,9 +10,9 @@ repos:
       - id: trailing-whitespace
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: "v0.1.3"
+    rev: "v0.17.8"
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: ["--fix","--unsafe-fixes"]
 
   - repo: https://github.com/psf/black-pre-commit-mirror
