@@ -93,7 +93,7 @@ SCD2Loader.transform()
       → transforms.validate_required_columns() # Business keys and date column exist
       → transforms.validate_source_columns()  # Reserved names, ignore/non_copy columns exist
       → transforms.validate_source_rows()     # Empty source, bad dates, null keys, conflicting rows per key + date
-      → transforms.timestamp_expression()     # Cast date column to TimestampType
+      → transforms.fixed_snapshot_date()      # Cast date column to TimestampType; one snapshot becomes a literal
       → transforms.prepare_source_data()      # Add placeholder SCD2 columns
       → transforms.validate_target()          # Target columns, one active row per key (if target)
       → transforms.handle_incremental_load()  # Merge active target rows (if target)

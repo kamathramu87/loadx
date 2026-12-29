@@ -239,8 +239,7 @@ class SCD2Loader:
         t.validate_source_columns(df_src, config)
         source = t.validate_source_rows(df_src, config)
         df_src = df_src.withColumn(
-            config.date_column,
-            t.timestamp_expression(df_src.schema, config.date_column),
+            config.date_column, t.fixed_snapshot_date(df_src.schema, config, source)
         )
 
         source_columns = self._source_columns(df_src, config)

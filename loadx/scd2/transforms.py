@@ -317,6 +317,19 @@ def validate_precision(df: DataFrame, config: SCD2Config) -> None:
         raise _too_precise_error(config)
 
 
+def fixed_snapshot_date(
+    schema: StructType, config: SCD2Config, source: SourceSummary
+) -> Column:
+    """The snapshot date as a timestamp, with the value that was validated.
+
+    Spark evaluates current_timestamp() again in every query. A later value than the
+    validated one would look like a second snapshot, closing and reopening every key.
+    """
+    if source.first_snapshot == source.last_snapshot:
+        return f.timestamp_micros(f.lit(source.last_snapshot))
+    return timestamp_expression(schema, config.date_column)
+
+
 def _reject_conflicting_rows(
     df_src: DataFrame, config: SCD2Config, keys: list[str]
 ) -> None:
