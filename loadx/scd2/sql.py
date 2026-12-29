@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC
 from typing import TYPE_CHECKING
 
-from loadx.exceptions import ConfigurationError
+from loadx.exceptions import ConfigurationError, DataValidationError
 from loadx.scd2 import transforms as t
 from loadx.scd2.config import (
     COL_DATE_LEAD,
@@ -22,6 +22,7 @@ from loadx.scd2.config import (
     COL_ROW_NUM,
     DEFAULT_DATE_COLUMN,
     OPEN_END_DATE,
+    SQL_COLUMNS,
     UPSERT_FLAG_COLUMN,
     SCD2Config,
     SourceType,
@@ -130,6 +131,11 @@ def generate_scd2_sql(
     t.validate_config(config)
     t.validate_required_columns(columns, config.business_keys, config.date_column)
     t.validate_column_names(columns, config)
+    reserved = [c for c in columns if c.lower() in SQL_COLUMNS]
+    if reserved:
+        raise DataValidationError(
+            f"Source columns use names reserved for the script: {reserved}. Rename them."
+        )
     duplicates = sorted({c for c in columns if columns.count(c) > 1})
     if duplicates:
         raise ConfigurationError(f"Duplicate columns: {duplicates}")
@@ -147,6 +153,15 @@ def _open_end(value: datetime | None) -> str:
     if getattr(value, "tzinfo", None) is not None:
         value = value.astimezone(UTC)
     return f"CAST({_string(str(value))} AS TIMESTAMP_LTZ)"
+
+
+def _comparable_type(name: str) -> str:
+    """SQL for a type name that is equal for types whose values have equal hashes.
+
+    The script cannot convert columns, as it is written without knowing their types.
+    """
+    integer = f"regexp_replace({name}, '^(tinyint|smallint|int|bigint)$', 'integer')"
+    return f"regexp_replace({integer}, '^decimal.[0-9]+', 'decimal')"
 
 
 class _SqlBuilder:
@@ -265,11 +280,21 @@ WHERE false"""  # noqa: S608 -- all identifiers are quoted
                 "Target has more than one active row for a business key",
             ),
             (
+                f"exists(zip_with(source_types, target_types, (s, t) -> s <> 'void' "
+                f"AND {_comparable_type('s')} <> {_comparable_type('t')}), x -> x)",
+                "Source columns have other types than the target, or struct fields in "
+                "another order. Cast them in the source",
+            ),
+            (
                 "same_end = 0 AND other_end > 0",
                 "Versions in the target do not end the way validity_end "
                 f"'{self.config.validity_end.value}' says",
             ),
             ("latest_snapshot < last_snapshot", "Source is older than the target"),
+            (
+                "changed_rows > 0",
+                f"Source has other rows than the target for a {date} that was already loaded",
+            ),
         ]
         step = -1 if self.is_inclusive else 1
         # loadx_history has timestamps only, but the default reads the target itself.
@@ -334,6 +359,15 @@ loadx_target_versions AS (
     GROUP BY {self.keys}
   )
 ),
+{self._resent()},
+loadx_source_columns AS (
+  SELECT {self._types} AS source_types
+  FROM (SELECT 1 AS loadx_one) LEFT JOIN {self.source} ON false
+),
+loadx_target_columns AS (
+  SELECT {self._types} AS target_types
+  FROM (SELECT 1 AS loadx_one) LEFT JOIN {self.target} ON false
+),
 loadx_checks AS (
   SELECT last_valid_from, last_snapshot, CASE
 {cases}
@@ -344,9 +378,49 @@ loadx_checks AS (
   CROSS JOIN loadx_target
   CROSS JOIN loadx_target_types
   CROSS JOIN loadx_target_versions
+  CROSS JOIN loadx_resent
+  CROSS JOIN loadx_source_columns
+  CROSS JOIN loadx_target_columns
 ),
 loadx_bounds AS (
   SELECT last_valid_from, last_snapshot FROM loadx_checks WHERE status = 'ok'
+)"""  # noqa: S608 -- all identifiers are quoted
+
+    @property
+    def _types(self) -> str:
+        """Column types as an array. Joined on false, a table without rows has them too."""
+        types = ", ".join(
+            f"typeof({q(c)})" for c in self.columns if c != self.config.date_column
+        )
+        return f"array({types})"
+
+    def _resent(self) -> str:
+        """Counts keys that differ from the target on the date of its newest version.
+
+        Same rule as transforms._reject_changed_snapshot. The date is joined, because
+        Delta cannot read a table through a scalar subquery inside a MERGE.
+        """
+        newest = "(SELECT last_valid_from AS loadx_date FROM loadx_target)"
+        changed = "NOT (loadx_new_hash <=> loadx_old_hash)"
+        if not self.is_full:
+            changed += " AND loadx_new_hash IS NOT NULL"
+        return f"""loadx_resent AS (
+  -- Without any source row for that date there is nothing to compare
+  SELECT CASE WHEN count(loadx_new_hash) > 0 THEN count_if({changed}) ELSE 0 END AS changed_rows
+  FROM (
+    SELECT max(loadx_new_hash) AS loadx_new_hash, max(loadx_old_hash) AS loadx_old_hash
+    FROM (
+      SELECT {self.keys}, {self._row_hash()} AS loadx_new_hash, CAST(NULL AS STRING) AS loadx_old_hash
+      FROM {self.source} CROSS JOIN {newest}
+      WHERE {self._parsed_date} = loadx_date
+      UNION ALL
+      SELECT {self.keys}, CAST(NULL AS STRING), {self._row_hash()}
+      FROM {self.history} CROSS JOIN {newest}
+      WHERE {self.valid_from} <= loadx_date
+        AND ({self.is_active} OR {self.valid_until} > loadx_date)
+    )
+    GROUP BY {self.keys}
+  )
 )"""  # noqa: S608 -- all identifiers are quoted
 
     def _validity_type_failures(self) -> list[tuple[str, str]]:

@@ -76,6 +76,16 @@ def validate_config(config: SCD2Config) -> None:
         raise ConfigurationError(
             f"source_type must be one of {valid}, got {config.source_type!r}"
         ) from None
+    limit = config.max_delete_fraction
+    if limit is not None and config.source_type != "full":
+        raise ConfigurationError(
+            "max_delete_fraction needs source_type 'full', because other sources "
+            "never delete rows"
+        )
+    if limit is not None and not 0 <= limit <= 1:
+        raise ConfigurationError(
+            f"max_delete_fraction must be between 0 and 1, got {limit!r}"
+        )
     if config.date_column in config.business_keys:
         raise ConfigurationError(
             f"date_column {config.date_column!r} cannot also be a business key"
@@ -228,9 +238,9 @@ def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> SourceSummary
     date_column = config.date_column
     keys = [*config.business_keys, date_column]
     snapshot_date = timestamp_expression(df_src.schema, date_column)
-    unparsed_column = _temporary_column(keys, "_validation_unparsed")
-    count_column = _temporary_column(keys, "_validation_count")
-    fraction_column = _temporary_column(keys, "_validation_fraction")
+    unparsed_column = temporary_column(keys, "_validation_unparsed")
+    count_column = temporary_column(keys, "_validation_count")
+    fraction_column = temporary_column(keys, "_validation_fraction")
     unparsed = col(date_column).isNotNull() & snapshot_date.isNull()
     groups = (
         df_src.select(
@@ -333,7 +343,7 @@ def fixed_snapshot_date(
 def _reject_conflicting_rows(
     df_src: DataFrame, config: SCD2Config, keys: list[str]
 ) -> None:
-    count_column = _temporary_column(keys, "_validation_count")
+    count_column = temporary_column(keys, "_validation_count")
     conflicts = (
         df_src.drop(*(config.non_copy_fields or []))
         .distinct()
@@ -424,7 +434,7 @@ def _validate_target_versions(df_tgt: DataFrame, config: SCD2Config) -> None:
 def _duplicate_active_error(
     df_tgt: DataFrame, config: SCD2Config
 ) -> DataValidationError:
-    count_column = _temporary_column(config.business_keys, "_validation_count")
+    count_column = temporary_column(config.business_keys, "_validation_count")
     duplicated = (
         active_target_rows(df_tgt, config)
         .groupBy(*cols(config.business_keys))
@@ -631,7 +641,7 @@ def _shift(value: Column, units: int, *, by_days: bool) -> Column:
     return value + f.expr(f"INTERVAL '{units}' SECOND")
 
 
-def _temporary_column(columns: list[str], prefix: str) -> str:
+def temporary_column(columns: list[str], prefix: str) -> str:
     """Choose an aggregation alias without shadowing a grouping column."""
     existing = {c.lower() for c in columns}
     while prefix.lower() in existing:
@@ -694,14 +704,17 @@ def handle_incremental_load(
     df_src: DataFrame,
     df_tgt: DataFrame,
     config: SCD2Config,
-    latest_snapshot: int,
+    source_columns: list[str],
+    source: SourceSummary,
     last_loaded_snapshot: int | None = None,
 ) -> DataFrame:
     logger.info("Processing incremental load")
     tgt_max_micros, last_snapshot_micros = validate_data_freshness(
-        latest_snapshot, df_tgt, config, last_loaded_snapshot
+        source.last_snapshot, df_tgt, config, last_loaded_snapshot
     )
     tgt_max_date = f.timestamp_micros(f.lit(tgt_max_micros))
+    if source.first_snapshot <= tgt_max_micros:
+        _reject_changed_snapshot(df_src, df_tgt, config, source_columns, tgt_max_micros)
     last_snapshot_date = f.timestamp_micros(f.lit(last_snapshot_micros))
 
     # Closed history rows never change; merging them would tie on tgt_max_date
@@ -714,6 +727,65 @@ def handle_incremental_load(
     return df_src.filter(
         (snapshot_date > tgt_max_date) & (snapshot_date >= last_snapshot_date)
     ).union(df_tgt_base.select(*cols(df_src.columns)))
+
+
+def _reject_changed_snapshot(
+    df_src: DataFrame,
+    df_tgt: DataFrame,
+    config: SCD2Config,
+    source_columns: list[str],
+    snapshot_micros: int,
+) -> None:
+    """Reject a snapshot that differs from what the target holds for its date.
+
+    Applies to the date of the newest version, whose rows are otherwise skipped as
+    already loaded. Changing them would mean rewriting versions instead of adding.
+    """
+    snapshot_date = f.timestamp_micros(f.lit(snapshot_micros))
+    names = config.scd_columns
+    keys = config.business_keys
+
+    def hashes(df: DataFrame, side: str) -> DataFrame:
+        hashed = apply_hash_columns(
+            df.withColumn(COL_DELETED, f.lit(False)), config, source_columns
+        )
+        return hashed.select(
+            *[c.alias(f"key_{i}") for i, c in enumerate(cols(keys))],
+            f.lit(side).alias("side"),
+            col(names.row_hash).alias("hash"),
+        )
+
+    resent = df_src.filter(col(config.date_column) == snapshot_date)
+    if resent.isEmpty():
+        return
+    stored = df_tgt.filter(
+        (col(names.valid_from) <= snapshot_date)
+        & (is_active(config) | (col(names.valid_until) > snapshot_date))
+    )
+    new, old = (
+        f.max(f.when(f.col("side") == side, f.col("hash"))) for side in ("new", "old")
+    )
+    changed = ~f.col("new").eqNullSafe(f.col("old"))
+    if config.source_type != "full":
+        changed = changed & f.col("new").isNotNull()
+    key_names = [f"key_{i}" for i in range(len(keys))]
+    rows = (
+        hashes(resent, "new")
+        .unionByName(hashes(stored, "old"))
+        .groupBy(*key_names)
+        .agg(new.alias("new"), old.alias("old"))
+        .filter(changed)
+        .select(*key_names)
+        .limit(MAX_REPORTED_CONFLICTS)
+        .collect()
+    )
+    if rows:
+        examples = [dict(zip(keys, row, strict=True)) for row in rows]
+        raise DataValidationError(
+            f"The snapshot of {_format_micros(snapshot_micros)} was already loaded with "
+            f"different rows, e.g. for {examples}. Send corrections with a later "
+            f"{config.date_column}."
+        )
 
 
 def apply_hash_columns(
@@ -816,6 +888,34 @@ def _with_next_snapshot_date(df: DataFrame, date_col: str) -> DataFrame:
     return df.join(snapshot_dates, col(date_col) == col(date_col_r), "left").drop(
         date_col_r
     )
+
+
+def validate_deletions(df: DataFrame, config: SCD2Config) -> None:
+    """Reject a snapshot that lacks too many of the keys in the one before it.
+
+    `df` holds the active target versions as one earlier snapshot, so the first new
+    snapshot is compared with the table and later ones with each other.
+    """
+    limit = config.max_delete_fraction
+    by_date = Window.orderBy("snapshot")
+    worst = (
+        df.groupBy(col(config.date_column).alias("snapshot"))
+        .agg(
+            f.count(f.when(~f.col(COL_DELETED), 1)).alias("present"),
+            f.count(f.when(f.col(COL_DELETED), 1)).alias("missing"),
+        )
+        .withColumn("before", f.lag("present").over(by_date))
+        .filter(f.col("missing") / f.col("before") > f.lit(float(limit or 0)))
+        .select(_micros(f.col("snapshot")).alias("snapshot"), "missing", "before")
+        .orderBy("snapshot")
+        .first()
+    )
+    if worst is not None:
+        raise DataValidationError(
+            f"The snapshot of {_format_micros(worst['snapshot'])} lacks "
+            f"{worst['missing']} of the {worst['before']} keys active before it, more "
+            f"than max_delete_fraction={limit} allows. Check that it is complete."
+        )
 
 
 def add_support_columns(df: DataFrame, config: SCD2Config) -> DataFrame:

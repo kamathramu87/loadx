@@ -52,7 +52,7 @@ versions.
 | **One active row per key** | More than one raises `DataValidationError`. |
 | **Active rows** | `valid_until` equals `open_end_date`, or is null when `open_end_date=None`. Use the same value for every load. |
 | **Validity options** | Use the same `validity_type` and `validity_end` for every load. |
-| **Order** | A source older than the latest target date raises `OldDataExceptionError`. Rows dated on or before the latest `valid_from` are ignored. |
+| **Order** | A source older than the latest target date raises `OldDataExceptionError`. Rows dated before the latest `valid_from` are ignored, and rows on that date must match the target. |
 | **Latest flag** | With `enable_latest_record_flag=True`, pass the complete history with all SCD2 columns. A key that comes back also returns a `U` row that clears the old flag. |
 
 !!! note "One case only `load()` can catch"

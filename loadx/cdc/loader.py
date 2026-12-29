@@ -24,6 +24,7 @@ from loadx.utils.delta import (
     with_empty_columns,
 )
 from loadx.utils.spark_factory import SparkSessionFactory
+from loadx.utils.types import fit_to_table
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -116,15 +117,22 @@ class CDCLoader:
         )
         c.validate_columns(df_changes, feed)
         changes = c.prepare_changes(df_changes, feed)
-        latest = c.latest_changes(changes, feed.business_keys, feed.sequence_columns)
-
         if self.spark.catalog.tableExists(table):
             target = self.spark.table(table)
-            rows = latest.drop(COL_IS_DELETE)
+            rows = changes.drop(COL_IS_DELETE)
             added = new_columns(rows.schema, target.columns) if add_new_columns else []
             target = with_empty_columns(target, added)
             validate_same_columns(rows.columns, target.columns)
             validate_scd1_target(target, feed.business_keys)
+            c.validate_sequence_types(changes, target, feed)
+            # Other columns only matter in the changes that get written.
+            identity = [*feed.business_keys, *feed.sequence_columns]
+            others = [name for name in changes.columns if name not in identity]
+            changes = fit_to_table(changes, target.schema, identity, skip=others)
+            latest = c.latest_changes(
+                changes, feed.business_keys, feed.sequence_columns
+            )
+            latest = fit_to_table(latest, target.schema, identity)
             logger.info("Merging changes into %s", table)
             add_columns(self.spark, target_table, added)
             merge_latest(
@@ -136,6 +144,9 @@ class CDCLoader:
             )
         else:
             logger.info("Creating %s", table)
+            latest = c.latest_changes(
+                changes, feed.business_keys, feed.sequence_columns
+            )
             rows = latest.filter(~t.col(COL_IS_DELETE)).drop(COL_IS_DELETE)
             rows.write.format("delta").mode("error").saveAsTable(table)
         return self.spark.table(table)
@@ -255,6 +266,9 @@ class CDCLoader:
             t.validate_date_target(changes, target, config)
             target = t.read_validity(target, config)
             t.validate_target(target, config, source_columns)
+            rows = fit_to_table(
+                rows, target.schema, config.business_keys, skip=[config.date_column]
+            )
             last_snapshot = read_last_snapshot(self.spark, target_table)
             rows = c.add_target_versions(
                 rows, target, config, source_columns, last_snapshot

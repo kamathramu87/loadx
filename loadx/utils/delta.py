@@ -93,21 +93,20 @@ def add_columns(
     if not fields:
         return
     columns = ", ".join(
-        f"{quote_identifier(field.name)} {_sql_type(field.dataType)}"
-        for field in fields
+        f"{quote_identifier(field.name)} {sql_type(field.dataType)}" for field in fields
     )
     spark.sql(
         f"ALTER TABLE {quote_table(target_table)} ADD COLUMNS ({columns})"
     ).collect()
 
 
-def _sql_type(data_type: DataType) -> str:
+def sql_type(data_type: DataType) -> str:
     """SQL type with quoted field names, which `simpleString()` leaves unquoted."""
     if isinstance(data_type, ArrayType):
-        return f"ARRAY<{_sql_type(data_type.elementType)}>"
+        return f"ARRAY<{sql_type(data_type.elementType)}>"
     if isinstance(data_type, StructType):
         fields = ", ".join(
-            f"{quote_identifier(field.name)}: {_sql_type(field.dataType)}"
+            f"{quote_identifier(field.name)}: {sql_type(field.dataType)}"
             for field in data_type.fields
         )
         return f"STRUCT<{fields}>"

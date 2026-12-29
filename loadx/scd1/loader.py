@@ -15,6 +15,7 @@ from loadx.utils.delta import (
     with_empty_columns,
 )
 from loadx.utils.spark_factory import SparkSessionFactory
+from loadx.utils.types import fit_to_table
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
@@ -80,7 +81,8 @@ class SCD1Loader:
             DataValidationError: When a key is missing or null, the source has
                 different rows for one key (with `date_column`, for its newest date),
                 a date is null or invalid, the target has several rows for one key,
-                the source has map columns, or the source and target columns differ
+                the source has map columns, the source and target columns differ, or
+                a value does not fit the type of its target column
         """
         table = quote_table(target_table)
         keys = [business_keys] if isinstance(business_keys, str) else business_keys
@@ -94,6 +96,7 @@ class SCD1Loader:
             target = with_empty_columns(target, added)
             validate_same_columns(source.columns, target.columns)
             validate_target(target, keys)
+            source = fit_to_table(source, target.schema, keys)
             logger.info("Merging into %s", table)
             add_columns(self.spark, target_table, added)
             merge_upsert(self.spark, source, target_table, keys, date_column)

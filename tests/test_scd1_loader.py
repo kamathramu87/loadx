@@ -134,7 +134,7 @@ def test_invalid_table_name_is_rejected(spark, loader):
 def test_values_of_another_type_are_not_written_as_null(spark, loader, table):
     loader.load(spark.createDataFrame([(1, 5)], "id int, amount int"), table, "id")
     source = spark.createDataFrame([(1, "abc")], "id int, amount string")
-    with pytest.raises(Exception, match=r"(?i)cast"):
+    with pytest.raises(DataValidationError, match="'amount' is string.*'abc'"):
         loader.load(source, table, "id")
     assert rows(spark.table(table)) == [(1, 5)]
 

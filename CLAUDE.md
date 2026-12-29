@@ -77,6 +77,7 @@ loadx/
 │   └── transforms.py        # Record validation, ordering, comparison with target history
 └── utils/
     ├── delta.py             # Identifier quoting, column checks and new columns, shared by strategies
+    ├── types.py             # Converts source columns to the table's types, matching struct fields by name
     ├── spark_factory.py     # SparkSession factory
     └── logging_config.py    # Centralized logging
 ```
@@ -96,8 +97,10 @@ SCD2Loader.transform()
       → transforms.fixed_snapshot_date()      # Cast date column to TimestampType; one snapshot becomes a literal
       → transforms.prepare_source_data()      # Add placeholder SCD2 columns
       → transforms.validate_target()          # Target columns, one active row per key (if target)
-      → transforms.handle_incremental_load()  # Merge active target rows (if target)
+      → types.fit_to_table()                   # Convert source columns to the target's types (if target)
+      → transforms.handle_incremental_load()  # Reject a changed re-sent snapshot, merge active target rows (if target)
       → transforms.process_deletions()        # Handle records deleted between snapshots
+      → transforms.validate_deletions()       # Only with max_delete_fraction
       → transforms.build_changes()
           → transforms.apply_hash_columns()       # SHA-256 hashes for change detection
           → transforms.filter_for_changes()       # Window-based lag comparison

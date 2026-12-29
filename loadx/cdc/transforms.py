@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pyspark.sql.functions as f
+from pyspark.sql.types import NumericType, StringType
 from pyspark.sql.window import Window
 
 from loadx.cdc.config import COL_IS_DELETE
@@ -24,6 +25,7 @@ MAX_REPORTED_VALUES = 5
 COL_RANK = "_loadx_rank"
 COL_ACTIVE_FROM = "_loadx_active_from"
 COL_CLOSED_AT = "_loadx_closed_at"
+COL_STORED_HASH = "_loadx_stored_hash"
 
 SAME_SEQUENCE_HINT = (
     "Load all changes that share a sequence value in one batch, and add a column to "
@@ -41,7 +43,32 @@ def validate_columns(df: DataFrame, feed: CDCFeed) -> None:
         raise DataValidationError(
             f"non_copy_fields not found in source DataFrame: {unknown}"
         )
-    validate_no_map_columns(df.drop(*feed.non_copy_fields).schema)
+    kept = df.drop(*feed.non_copy_fields)
+    reserved = {COL_IS_DELETE, COL_ACTIVE_FROM, COL_CLOSED_AT, COL_STORED_HASH}
+    collisions = [c for c in kept.columns if c.lower() in reserved]
+    if collisions:
+        raise DataValidationError(
+            f"Source columns use names reserved for processing: {collisions}. "
+            "Rename them or list them in non_copy_fields."
+        )
+    validate_no_map_columns(kept.schema)
+
+
+def validate_sequence_types(
+    changes: DataFrame, target: DataFrame, feed: CDCFeed
+) -> None:
+    """Reject numbers for a text sequence column, where "10" sorts before "9"."""
+    numeric = [
+        name
+        for name in feed.sequence_columns
+        if isinstance(changes.schema[name].dataType, NumericType)
+        and isinstance(target.schema[name].dataType, StringType)
+    ]
+    if numeric:
+        raise DataValidationError(
+            f"Sequence columns {numeric} are numbers, but the table stores them as text, "
+            "which sorts differently. Change the column type in the table."
+        )
 
 
 def prepare_changes(df: DataFrame, feed: CDCFeed) -> DataFrame:
@@ -108,10 +135,11 @@ def latest_changes(
     window = Window.partitionBy(*t.cols(group)).orderBy(
         *[c.desc() for c in t.cols(sequence_columns)]
     )
+    rank = t.temporary_column(changes.columns, COL_RANK)
     return (
-        changes.withColumn(COL_RANK, f.row_number().over(window))
-        .filter(f.col(COL_RANK) == 1)
-        .drop(COL_RANK)
+        changes.withColumn(rank, f.row_number().over(window))
+        .filter(f.col(rank) == 1)
+        .drop(rank)
     )
 
 
@@ -169,14 +197,13 @@ def _validate_same_date(
     not store the remaining sequence columns.
     """
     keys = config.business_keys
-    stored_hash = "_loadx_stored_hash"
     stored = t.apply_hash_columns(active, config, source_columns).select(
-        *t.cols(keys), f.col(COL_ROW_HASH_CHANGED).alias(stored_hash)
+        *t.cols(keys), f.col(COL_ROW_HASH_CHANGED).alias(COL_STORED_HASH)
     )
     conflicts = (
         t.apply_hash_columns(changes, config, source_columns)
         .join(stored, on=keys)
-        .filter(f.col(COL_ROW_HASH_CHANGED) != f.col(stored_hash))
+        .filter(f.col(COL_ROW_HASH_CHANGED) != f.col(COL_STORED_HASH))
         .select(*t.cols([*keys, config.date_column]))
         .limit(MAX_REPORTED_VALUES)
         .collect()
