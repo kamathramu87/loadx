@@ -297,3 +297,30 @@ def test_output_name_checks_ignore_case(columns, message):
     config = SCD2Config.create("id", scd_columns=columns)
     with pytest.raises(ConfigurationError, match=message):
         validate_config(config)
+
+
+def test_a_snapshot_is_read_once_to_compute_its_changes(spark, tmp_path):
+    """Reading a large source again for each step dominated the load time."""
+    path = str(tmp_path / "source")
+    spark.createDataFrame(
+        [(1, "A", "2024-01-02"), (2, "B", "2024-01-02")],
+        "id int, city string, snapshot_date string",
+    ).write.parquet(path)
+    target = SCD2Loader(spark).transform(
+        spark.createDataFrame(
+            [(1, "X", "2024-01-01"), (3, "C", "2024-01-01")],
+            "id int, city string, snapshot_date string",
+        ),
+        "id",
+    )
+    changes = SCD2Loader(spark).transform(
+        spark.read.parquet(path), "id", df_tgt=target.drop("upsert_flag")
+    )
+    plan = changes._jdf.queryExecution().executedPlan().toString()
+    assert plan.count("FileScan parquet") == 1
+    assert {(r.id, r.city, r.upsert_flag) for r in changes.collect()} == {
+        (1, "X", "U"),
+        (1, "A", "I"),
+        (2, "B", "I"),
+        (3, "C", "U"),
+    }

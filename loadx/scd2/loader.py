@@ -215,10 +215,15 @@ class SCD2Loader:
     ) -> tuple[DataFrame, int]:
         """Return the merge operations and the latest source snapshot in epoch micros."""
         t.validate_config(config)
-        t.validate_inputs(df_src, config.business_keys, config.date_column)
+        t.validate_required_columns(
+            df_src.columns, config.business_keys, config.date_column
+        )
         t.validate_source_columns(df_src, config)
-        df_src = t.normalize_snapshot_dates(df_src, config.date_column)
-        latest_snapshot = t.validate_source_rows(df_src, config)
+        source = t.validate_source_rows(df_src, config)
+        df_src = df_src.withColumn(
+            config.date_column,
+            t.timestamp_expression(df_src.schema, config.date_column),
+        )
 
         source_columns = self._source_columns(df_src, config)
 
@@ -228,19 +233,20 @@ class SCD2Loader:
         if has_target and df_tgt is not None:
             t.validate_target(df_tgt, config, source_columns)
             df = t.handle_incremental_load(
-                df, df_tgt, config, latest_snapshot, last_loaded_snapshot
+                df, df_tgt, config, source.last_snapshot, last_loaded_snapshot
             )
 
-        df = df.distinct()
+        if source.has_duplicates:
+            df = df.distinct()
         df = (
-            t.process_deletions(df, config)
+            t.process_deletions(df, config, source)
             if config.source_type == "full"
             else df.withColumn(COL_DELETED, f.lit(False))
         )
         changes = t.build_changes(
             df, df_tgt if has_target else None, config, source_columns
         )
-        return changes, latest_snapshot
+        return changes, source.last_snapshot
 
     @staticmethod
     def _source_columns(df_src: DataFrame, config: SCD2Config) -> list[str]:
