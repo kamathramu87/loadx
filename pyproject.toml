@@ -79,6 +79,9 @@ testpaths = [
 target-version = "py311"
 line-length = 120
 fix = true
+extend-exclude = ["tests/*"]
+
+[tool.ruff.lint]
 select = [
     # flake8-2020
     "YTT",
@@ -103,7 +106,7 @@ select = [
     # flake8-simplify
     "SIM",
     # flake8-type-checking
-    "TCH",
+    "TC",
     # flake8-use-pathlib
     "PTH",
     # isort
@@ -133,15 +136,14 @@ ignore = [
     "E731",
     "TRY003"
 ]
-extend-exclude = ["tests/*"]
 
-[tool.ruff.flake8-type-checking]
+[tool.ruff.lint.flake8-type-checking]
 strict = true
 
 [tool.ruff.format]
 preview = true
 
-[tool.ruff.isort]
+[tool.ruff.lint.isort]
 required-imports = ["from __future__ import annotations"]
 
 [tool.deptry]

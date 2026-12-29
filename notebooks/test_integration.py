@@ -55,7 +55,7 @@ import time
 
 # A plain import: Databricks forgets the __future__ import when Python restarts, so
 # annotations are evaluated in the cells below.
-from collections.abc import Callable  # noqa: TCH003
+from collections.abc import Callable  # noqa: TC003
 from contextlib import contextmanager
 from datetime import datetime
 from functools import cache, partial
