@@ -1,6 +1,6 @@
 [project]
 name = "loadx"
-version = "0.1.1"
+version = "0.2.0"
 description = "PySpark library for loading SCD1, SCD2 and overwrite tables"
 authors = [{ name = "Ramu Kamath", email = "ramu.kamath.1988@gmail.com" }]
 requires-python = ">=3.11,<4"

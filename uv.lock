@@ -389,7 +389,7 @@ wheels = [
 
 [[package]]
 name = "loadx"
-version = "0.1.1"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "pyspark", version = "3.5.6", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-5-loadx-spark3'" },
