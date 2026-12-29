@@ -141,8 +141,8 @@ source-only `upsert_flag`; the returned DataFrame contains the full target histo
 All transformation options are supported, including custom SCD column names,
 `source_type`, and `enable_latest_record_flag`; see the
 [parameter table](#scd2loaderload). Existing tables must have compatible
-business and metadata columns; `snapshot_date` is optional. Schema evolution is
-not performed. Use an existing schema and a Delta-enabled Spark session. Serialize
+business and metadata columns; `snapshot_date` is optional. To add
+new source columns to the table, see [new source columns](#new-source-columns). Use an existing schema and a Delta-enabled Spark session. Serialize
 writers to the same dimension because transformation reads precede the atomic merge.
 Empty batches follow the existing transformer's validation rules.
 
@@ -384,8 +384,8 @@ load again does not add rows. The table does not need to be partitioned. An empt
 raises `EmptyDataExceptionError` instead of clearing the table.
 
 Both loaders need a Delta-enabled Spark session and an existing schema. An existing
-table must have the same column names as the source, in any order; schema evolution is
-not performed.
+table must have the same column names as the source, in any order, unless you
+[add new source columns](#new-source-columns).
 
 ## Apply a change feed (CDC)
 
@@ -490,6 +490,34 @@ def apply_changes(batch, batch_id):
 )
 ```
 
+## New source columns
+
+By default, a load stops with `DataValidationError` when the source has a column that the
+table lacks. Pass `add_new_columns=True` to add such columns to the table instead:
+
+```python
+loader.load(day3, "catalog.schema.dim_employee", "employee_id", add_new_columns=True)
+```
+
+Every loader that writes a table has this option: `SCD2Loader.load()`,
+`SCD1Loader.load()`, `OverwriteLoader.load()`, `CDCLoader.load_scd1()` and
+`CDCLoader.load_scd2()`.
+
+- **Existing rows get nulls** in the new columns.
+- **With history (SCD2), each key that has a value in a new column gets a new version**,
+  because its row changed. That can be every key. To avoid it, list the column in
+  `ignore_columns`; it is then filled in only when another change starts a version.
+- **Columns are only added.** A column missing from the source is still an error, and
+  types never change. A name that differs from a table column only in upper or lower case
+  is an error too.
+- **Only new top-level columns are added**, not new fields inside an existing struct.
+- The columns are added just before the data is written, after all checks have passed. If
+  the write itself then fails, the empty columns stay, and loading again is safe.
+- The load needs permission to alter the table (`MODIFY` in Unity Catalog).
+
+The scripts from `generate_scd2_sql()` do not add columns. Run
+`ALTER TABLE ... ADD COLUMNS` before using a script with a new column.
+
 ## API Reference
 
 ### `SCD2Loader(spark_session=None)`
@@ -514,6 +542,7 @@ Takes the options of `transform()`, with a table name instead of `df_tgt`. Retur
 | `scd_columns` | `SCD2ColumnNames` or `dict[str, str]` or `None` | `None` | Override default SCD2 output column names. Use the same names for every load |
 | `enable_latest_record_flag` | `bool` | `False` | Adds a `latest_record_flag` column marking the most recent record per business key. Set it from the first load |
 | `source_type` | `SourceType` | `SourceType.FULL` | `FULL` for complete snapshots, where a missing key means it was deleted. `INCREMENTAL` for feeds with only new or changed records. Use the same value for every load |
+| `add_new_columns` | `bool` | `False` | Add source columns that the table lacks. See [new source columns](#new-source-columns) |
 
 ### `SCD1Loader.load(...)`
 
@@ -522,6 +551,7 @@ Takes the options of `transform()`, with a table name instead of `df_tgt`. Retur
 | `df_src` | `DataFrame` | — | Source rows, one per business key |
 | `target_table` | `str` | — | Unquoted `table`, `schema.table` or `catalog.schema.table` |
 | `business_keys` | `list[str]` or `str` | — | Columns that uniquely identify a row |
+| `add_new_columns` | `bool` | `False` | Add source columns that the table lacks. See [new source columns](#new-source-columns) |
 
 ### `OverwriteLoader.load(...)`
 
@@ -530,6 +560,7 @@ Takes the options of `transform()`, with a table name instead of `df_tgt`. Retur
 | `df_src` | `DataFrame` | — | Rows to write |
 | `target_table` | `str` | — | Unquoted `table`, `schema.table` or `catalog.schema.table` |
 | `replace_where` | `str` or `None` | `None` | SQL condition choosing the rows to replace. Replaces the whole table when omitted |
+| `add_new_columns` | `bool` | `False` | Add source columns that the table lacks. See [new source columns](#new-source-columns) |
 
 ### `CDCLoader.load_scd1(...)` and `CDCLoader.load_scd2(...)`
 
@@ -542,6 +573,7 @@ Takes the options of `transform()`, with a table name instead of `df_tgt`. Retur
 | `operation_column` | `str` | `"op"` | Column that says what each record does |
 | `operations` | `CDCOperations` or `None` | `None` | Meaning of the operation values. The default covers common tools |
 | `non_copy_fields` | `list[str]` or `None` | `None` | Source columns to leave out of the table |
+| `add_new_columns` | `bool` | `False` | Add source columns that the table lacks. See [new source columns](#new-source-columns) |
 
 `load_scd2()` also takes `ignore_columns`, `open_end_date`, `scd_columns` and
 `enable_latest_record_flag`, which work as in `SCD2Loader.load()`.
@@ -649,7 +681,7 @@ cause and run the load again.
 
 | Error or symptom | Cause | Fix |
 |---|---|---|
-| `Target DataFrame is missing columns: [...]` | The source has a new column. loadx does not change the table's columns. | Add the column with `ALTER TABLE ... ADD COLUMNS`, or list it in `non_copy_fields` to leave it out. After adding it, keys with a value in the new column get a new version. |
+| `Target DataFrame is missing columns: [...]` | The source has a new column. | Pass `add_new_columns=True` to `load()` to [add it to the table](#new-source-columns), or list it in `non_copy_fields` to leave it out. After adding it, keys with a value in the new column get a new version. |
 | `Target DataFrame is missing columns: ['latest_record_flag']` | `enable_latest_record_flag` was switched on after the first load. | Leave it off, or rebuild the table with it on. |
 | `Merge source is missing target columns: [...]` | The table has a column that the source no longer has. | Add it back to the source, for example as nulls: `df.withColumn("city", f.lit(None).cast("string"))`. Keys that had a value get a new version. |
 | `delete_flag` is reported missing | `source_type` differs from earlier loads. | Use the same `source_type` for every load of a table. |
@@ -658,7 +690,7 @@ cause and run the load again.
 | `Map columns cannot be compared for changes: [...]` | Spark cannot compare maps or remove duplicate rows that contain them. | Convert the column, for example with `f.to_json("tags")`, or for SCD2 list it in `non_copy_fields` to leave it out. |
 | `Target has rows with active_flag = true whose valid_until differs from open_end_date` | `open_end_date` or the Spark session time zone differs from earlier loads. | Use the values the table was written with. |
 | `Unknown values in operation column` | The change feed uses codes loadx does not know. | Describe them with `CDCOperations`. |
-| `Source and target columns differ` | `SCD1Loader`, `OverwriteLoader` or `CDCLoader.load_scd1()` got different columns from the table's. | Make the column names match. The order does not matter. |
+| `Source and target columns differ` | `SCD1Loader`, `OverwriteLoader` or `CDCLoader.load_scd1()` got different columns from the table's. | Make the column names match. The order does not matter. For new source columns, pass `add_new_columns=True`. |
 | `Source has rows that do not match replace_where` | Some source rows are outside the slice being replaced. | Filter the source with the same condition. |
 
 ### Spark and tables

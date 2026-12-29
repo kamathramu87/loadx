@@ -103,7 +103,7 @@ def test_existing_load_uses_full_target_and_custom_version_key():
         )
     assert loader._process.call_args.args[:2] == (source, target)
     merge.assert_called_once_with(
-        spark, changes, "dim", ["id"], "start", target.columns
+        spark, changes, "dim", ["id"], "start", target.columns, []
     )
 
 

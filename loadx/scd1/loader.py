@@ -6,7 +6,13 @@ from typing import TYPE_CHECKING
 
 from loadx.scd1.delta import merge_upsert
 from loadx.scd1.transforms import prepare_source, validate_target
-from loadx.utils.delta import quote_table, validate_same_columns
+from loadx.utils.delta import (
+    add_columns,
+    new_columns,
+    quote_table,
+    validate_same_columns,
+    with_empty_columns,
+)
 from loadx.utils.spark_factory import SparkSessionFactory
 
 if TYPE_CHECKING:
@@ -31,6 +37,7 @@ class SCD1Loader:
         target_table: str,
         business_keys: list[str] | str,
         date_column: str | None = None,
+        add_new_columns: bool = False,
     ) -> DataFrame:
         """Upsert the source into a Delta table and return the full table.
 
@@ -50,11 +57,16 @@ class SCD1Loader:
                 duplicates are collapsed.
             target_table: Unquoted table, schema.table, or catalog.schema.table name.
                 An existing table must have the same column names as the source, in
-                any order. Schema evolution is not performed.
+                any order, unless `add_new_columns` is set.
             business_keys: Column(s) that uniquely identify a row.
             date_column: Column with the snapshot date of each row: a date, timestamp
                 or string that Spark can parse as one. It is stored in the table like
                 any other column. Stored rows with a null date count as oldest.
+            add_new_columns: Add source columns that the table lacks, instead of
+                raising an error. Rows already in the table get nulls there until
+                a load updates them.
+                Needs permission to alter the table. Columns are never removed and
+                their types never change.
 
         Returns:
             The complete persisted table
@@ -75,9 +87,14 @@ class SCD1Loader:
 
         if self.spark.catalog.tableExists(table):
             target = self.spark.table(table)
+            added = (
+                new_columns(source.schema, target.columns) if add_new_columns else []
+            )
+            target = with_empty_columns(target, added)
             validate_same_columns(source.columns, target.columns)
             validate_target(target, keys)
             logger.info("Merging into %s", table)
+            add_columns(self.spark, target_table, added)
             merge_upsert(self.spark, source, target_table, keys, date_column)
         else:
             logger.info("Creating %s", table)

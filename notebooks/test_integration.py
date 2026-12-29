@@ -328,6 +328,45 @@ def test_overwrite(new_table):
 # COMMAND ----------
 
 
+def test_new_columns(new_table):
+    history, current = new_table(), new_table()
+
+    def source(day, rows, extra=""):
+        return spark.createDataFrame(
+            [(key, city, f"2024-01-{day:02d}", *more) for key, city, *more in rows],
+            f"id int, city string, snapshot_date string{extra}",
+        )
+
+    first = source(1, [(1, "A"), (2, "B")])
+    second = source(2, [(1, "A", "x"), (2, "B", None)], ", tier string")
+    SCD2Loader(spark).load(first, history, "id")
+    SCD1Loader(spark).load(first, current, "id")
+    require_error(
+        lambda: SCD2Loader(spark).load(second, history, "id"),
+        DataValidationError,
+        "tier",
+    )
+    result = SCD2Loader(spark).load(second, history, "id", add_new_columns=True)
+    require_rows(
+        result.select("id", "tier", "active_flag"),
+        [(1, None, False), (1, "x", True), (2, None, True)],
+        "History",
+    )
+    result = SCD1Loader(spark).load(second, current, "id", add_new_columns=True)
+    require_rows(result.select("id", "tier"), [(1, "x"), (2, None)], "Current rows")
+    # Replaces key 1 only, and adds one more column.
+    third = source(3, [(1, "C", "y", 5)], ", tier string, score int")
+    result = OverwriteLoader(spark).load(
+        third, current, replace_where="id = 1", add_new_columns=True
+    )
+    require_rows(
+        result.select("id", "tier", "score"), [(1, "y", 5), (2, None, None)], "Slice"
+    )
+
+
+# COMMAND ----------
+
+
 def run_in_notebook(statement):
     """Run one SQL statement on the job's own compute and return its row count."""
     return len(spark.sql(statement).collect())
@@ -571,6 +610,7 @@ scenarios[
 scenarios["SCD1"] = test_scd1
 scenarios["SCD1 snapshots"] = test_scd1_snapshots
 scenarios["Overwrite: whole table and slice"] = test_overwrite
+scenarios["New source columns"] = test_new_columns
 sql_engines = {"notebook": run_in_notebook}
 if sql_warehouse:
     sql_engines["SQL warehouse"] = run_in_warehouse

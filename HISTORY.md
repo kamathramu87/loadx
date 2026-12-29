@@ -14,6 +14,8 @@ Unreleased
 - Add `CDCLoader`, which applies insert, update and delete records from a change feed to
   a Delta table, with `load_scd1()` for current rows or `load_scd2()` for full history.
 - Add `SCD2Loader.load()` to transform a snapshot and merge it into a Delta table.
+- Add `add_new_columns` to every loader. When set, a load adds new source columns to an
+  existing Delta table instead of raising an error.
 - Add `generate_scd2_sql()`, which writes the SCD2 load as a Spark SQL script that can
   run without Python, for example in a SQL warehouse, and a read-only query that
   previews its changes.

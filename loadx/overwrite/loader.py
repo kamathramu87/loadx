@@ -11,7 +11,13 @@ from loadx.exceptions import (
     DataValidationError,
     EmptyDataExceptionError,
 )
-from loadx.utils.delta import quote_table, validate_same_columns
+from loadx.utils.delta import (
+    add_columns,
+    new_columns,
+    quote_table,
+    validate_same_columns,
+    with_empty_columns,
+)
 from loadx.utils.spark_factory import SparkSessionFactory
 
 if TYPE_CHECKING:
@@ -31,6 +37,7 @@ class OverwriteLoader:
         df_src: DataFrame,
         target_table: str,
         replace_where: str | None = None,
+        add_new_columns: bool = False,
     ) -> DataFrame:
         """Replace all rows, or the rows matching a condition, and return the table.
 
@@ -45,14 +52,18 @@ class OverwriteLoader:
             df_src: Rows to write.
             target_table: Unquoted table, schema.table, or catalog.schema.table name.
                 An existing table must have the same column names as the source, in
-                any order. Schema evolution is not performed, and the table keeps
-                its partitioning and properties.
+                any order, unless `add_new_columns` is set. The table keeps its
+                partitioning and properties.
             replace_where: SQL condition choosing the rows to replace, such as
                 `"order_date = '2026-01-31'"` or `"region IN ('EU', 'UK')"`. Rows
                 that do not match are kept. Every source row must match. The
                 table does not need to be partitioned by the columns used. By
                 default, the whole table is replaced. The text is run as SQL, so do
                 not build it from untrusted input.
+            add_new_columns: Add source columns that the table lacks, instead of
+                raising an error. Rows that are kept get nulls there.
+                Needs permission to alter the table. Columns are never removed and
+                their types never change.
 
         Returns:
             The complete persisted table
@@ -75,7 +86,14 @@ class OverwriteLoader:
 
         writer = df_src.write.format("delta")
         if self.spark.catalog.tableExists(table):
-            validate_same_columns(df_src.columns, self.spark.table(table).columns)
+            target = self.spark.table(table)
+            added = (
+                new_columns(df_src.schema, target.columns) if add_new_columns else []
+            )
+            validate_same_columns(
+                df_src.columns, with_empty_columns(target, added).columns
+            )
+            add_columns(self.spark, target_table, added)
             writer = writer.mode("overwrite")
             if replace_where is None:
                 # A session set to dynamic mode would keep partitions absent from the source.

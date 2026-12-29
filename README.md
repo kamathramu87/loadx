@@ -140,7 +140,8 @@ dates, `enable_latest_record_flag`, and `source_type`, are supported.
 Use a Delta-enabled Spark session and an existing schema with create/write
 permissions. Pass an unquoted table, schema.table, or catalog.schema.table name.
 Existing targets must have compatible business and SCD2 columns; their
-`snapshot_date` column is optional. Schema evolution is not performed. Serialize
+`snapshot_date` column is optional. Pass `add_new_columns=True` to add new source columns to an
+existing table; see [new source columns](docs/index.md#new-source-columns). Serialize
 writers for each dimension because transformation reads precede the atomic merge.
 `load()` records the latest snapshot date in the table property
 `loadx.last_snapshot_micros`, so any batch older than the last load raises
@@ -341,8 +342,8 @@ load again does not add rows. The table does not need to be partitioned. An empt
 raises `EmptyDataExceptionError` instead of clearing the table.
 
 Both loaders need a Delta-enabled Spark session and an existing schema. An existing
-table must have the same column names as the source, in any order; schema evolution is
-not performed.
+table must have the same column names as the source, in any order. Set
+`add_new_columns=True` to add new source columns to the table.
 
 ## Apply a change feed (CDC)
 

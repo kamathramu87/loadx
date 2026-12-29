@@ -67,7 +67,7 @@ loadx/
 │   ├── delta.py             # Delta MERGE that updates, inserts and deletes current rows
 │   └── transforms.py        # Record validation, ordering, comparison with target history
 └── utils/
-    ├── delta.py             # Identifier quoting and column checks shared by strategies
+    ├── delta.py             # Identifier quoting, column checks and new columns, shared by strategies
     ├── spark_factory.py     # SparkSession factory
     └── logging_config.py    # Centralized logging
 ```
@@ -113,7 +113,8 @@ SCD2Loader.load()
 - **`ignore_columns`**: List of column names excluded from hash calculations (e.g., audit timestamps that shouldn't trigger SCD2 changes).
 - **`OPEN_END_DATE`** = `9999-12-31` marks currently active records. `open_end_date=None` is also supported, so comparisons against it must be null-safe. Use `transforms.open_end_timestamp()` rather than `f.lit(open_end_date)`, which depends on the Python process time zone.
 - **`source_type`**: `full` detects deletions between snapshots; `incremental` skips that and omits `delete_flag` from the output.
-- **Delta loads**: No schema evolution. The latest snapshot date is stored in the table property `loadx.last_snapshot_micros`, because a load without changes leaves no other trace of its date. Writers to one dimension must be serialized because the transformation reads the target before the atomic merge.
+- **New columns**: `add_new_columns=True` adds missing top-level source columns with `ALTER TABLE`, after all validation has run against the target plus empty columns (`utils/delta.with_empty_columns`). Columns are never dropped or retyped.
+- **Delta loads**: The latest snapshot date is stored in the table property `loadx.last_snapshot_micros`, because a load without changes leaves no other trace of its date. Writers to one dimension must be serialized because the transformation reads the target before the atomic merge.
 - **Change feeds**: `CDCLoader.load_scd2()` marks delete records with `COL_DELETED` and reuses `transforms.build_changes()`, so its tables match full-snapshot loads. Each change is compared with the history of its own key, not a table-wide date, because keys may arrive out of order. `load_scd1()` stores the sequence columns for that comparison and keeps nothing for deleted keys.
 - **Generated SQL**: `sql.py` restates the pipeline in SQL, so a change to `transforms.py` semantics needs the same change there. `tests/test_scd2_sql.py` compares its tables with `load()`.
 - **Python 3.11 is the minimum** and CI tests it alongside 3.13, so avoid syntax and stdlib features added after 3.11.
