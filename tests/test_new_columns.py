@@ -139,9 +139,7 @@ def test_scd1_adds_nested_and_decimal_columns(spark, table):
 
 def test_scd1_can_start_using_a_date_column(spark, table):
     loader = SCD1Loader(spark)
-    loader.load(
-        spark.createDataFrame([(1, "A")], "id int, city string"), table, "id"
-    )
+    loader.load(spark.createDataFrame([(1, "A")], "id int, city string"), table, "id")
     result = loader.load(
         snapshot(spark, 2, [(1, "B")]),
         table,
