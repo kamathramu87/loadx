@@ -503,7 +503,7 @@ loadx_history AS (
       ELSE CAST({next_start} AS TIMESTAMP_LTZ) END AS {self.valid_until}
   FROM {self.target}
 ),
-"""  # -- all identifiers are quoted
+"""  # noqa: S608 -- all identifiers are quoted
 
     def _write_validity(self, changes: str, query: str) -> str:
         """Same as transforms.write_validity, applied to the final query."""
@@ -525,7 +525,7 @@ loadx_output AS (
 )
 SELECT
   {select}
-FROM loadx_output"""  # -- all identifiers are quoted
+FROM loadx_output"""  # noqa: S608 -- all identifiers are quoted
 
     def _changes_query(self) -> str:
         """The rows to write, used by both the merge and the preview."""
