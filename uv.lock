@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11, <4"
 conflicts = [[
     { package = "loadx", group = "spark3" },
@@ -171,7 +171,7 @@ name = "click"
 version = "8.1.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'group-5-loadx-spark3' and extra == 'group-5-loadx-spark4')" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/b9/2e/0090cbf739cee7d23781ad4b89a9894a41538e4fcf4c31dcdd705b78eb8b/click-8.1.8.tar.gz", hash = "sha256:ed53c9d8990d83c2a27deae68e4ee337473f6330c040a31d4225c9574d16096a", size = 226593, upload-time = "2024-12-21T18:38:44.339Z" }
 wheels = [
@@ -237,7 +237,7 @@ wheels = [
 
 [package.optional-dependencies]
 toml = [
-    { name = "tomli", marker = "python_full_version <= '3.11' or (extra == 'group-5-loadx-spark3' and extra == 'group-5-loadx-spark4')" },
+    { name = "tomli", marker = "python_full_version <= '3.11'" },
 ]
 
 [[package]]
@@ -272,7 +272,7 @@ version = "0.23.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'group-5-loadx-spark3' and extra == 'group-5-loadx-spark4')" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
     { name = "packaging" },
     { name = "requirements-parser" },
 ]
@@ -391,9 +391,10 @@ wheels = [
 name = "loadx"
 version = "0.2.0"
 source = { editable = "." }
+default-groups = ["dev", "spark3"]
 dependencies = [
     { name = "pyspark", version = "3.5.6", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-5-loadx-spark3'" },
-    { name = "pyspark", version = "4.3.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-5-loadx-spark4' or extra != 'group-5-loadx-spark3'" },
+    { name = "pyspark", version = "4.3.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-5-loadx-spark3' or extra == 'group-5-loadx-spark4'" },
 ]
 
 [package.dev-dependencies]
@@ -434,7 +435,7 @@ dev = [
     { name = "filelock", specifier = ">=3.12,<4" },
     { name = "mypy", specifier = ">=1.5.0,<2" },
     { name = "pre-commit", specifier = ">=2.20.0,<3" },
-    { name = "pytest", specifier = ">=7.2.0,<8" },
+    { name = "pytest", specifier = ">=7.2.0,<10" },
     { name = "pytest-cov", specifier = ">=4.0.0,<5" },
     { name = "pytest-split", specifier = ">=0.9,<1" },
     { name = "pytest-xdist", specifier = ">=3.6,<4" },
@@ -551,7 +552,7 @@ version = "1.6.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'group-5-loadx-spark3' and extra == 'group-5-loadx-spark4')" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
     { name = "ghp-import" },
     { name = "jinja2" },
     { name = "markdown" },
@@ -826,17 +827,18 @@ sdist = { url = "https://files.pythonhosted.org/packages/46/b2/4e28aaffe28db4745
 
 [[package]]
 name = "pytest"
-version = "7.4.4"
+version = "9.0.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'group-5-loadx-spark3' and extra == 'group-5-loadx-spark4')" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
     { name = "iniconfig" },
     { name = "packaging" },
     { name = "pluggy" },
+    { name = "pygments" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/80/1f/9d8e98e4133ffb16c90f3b405c43e38d3abb715bb5d7a63a5a684f7e46a3/pytest-7.4.4.tar.gz", hash = "sha256:2cf0005922c6ace4a3e2ec8b4080eb0d9753fdc93107415332f50ce9e7994280", size = 1357116, upload-time = "2023-12-31T12:00:18.035Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7d/0d/549bd94f1a0a402dc8cf64563a117c0f3765662e2e668477624baeec44d5/pytest-9.0.3.tar.gz", hash = "sha256:b86ada508af81d19edeb213c681b1d48246c1a91d304c6c81a427674c17eb91c", size = 1572165, upload-time = "2026-04-07T17:16:18.027Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/51/ff/f6e8b8f39e08547faece4bd80f89d5a8de68a38b2d179cc1c4490ffa3286/pytest-7.4.4-py3-none-any.whl", hash = "sha256:b090cdf5ed60bf4c45261be03239c2c1c22df034fbffe691abe93cd80cea01d8", size = 325287, upload-time = "2023-12-31T12:00:13.963Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/24/a372aaf5c9b7208e7112038812994107bc65a84cd00e0354a88c2c77a617/pytest-9.0.3-py3-none-any.whl", hash = "sha256:2c5efc453d45394fdd706ade797c0a81091eccd1d6e4bccfcd476e2b8e0ab5d9", size = 375249, upload-time = "2026-04-07T17:16:16.13Z" },
 ]
 
 [[package]]
