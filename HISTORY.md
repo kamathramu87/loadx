@@ -20,6 +20,8 @@ Unreleased
   run without Python, for example in a SQL warehouse, and a read-only query that
   previews its changes.
 - Document loading many past snapshots in one call.
+- Make SCD2 loads faster by reading the source fewer times and moving less data between
+  tasks. In a local test with 2 million rows, loads took about 40% less time.
 - Reject late snapshots that previously created overlapping versions. Closed
   `valid_until` dates now count towards freshness, and `load()` records the latest
   snapshot date in the table property `loadx.last_snapshot_micros`, which needs

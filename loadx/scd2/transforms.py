@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -36,6 +37,7 @@ from loadx.utils.delta import quote_identifier, validate_no_map_columns
 
 if TYPE_CHECKING:
     from pyspark.sql import Column, DataFrame
+    from pyspark.sql.types import StructType
     from pyspark.sql.window import WindowSpec
 
     from loadx.scd2.config import SCD2Config
@@ -112,14 +114,6 @@ def _reserved_names(names: list[str], reserved: set[str]) -> list[str]:
     return sorted({n for n in names if n.lower() in lowered})
 
 
-def validate_inputs(
-    df_src: DataFrame, business_keys: list[str], date_column: str
-) -> None:
-    if df_src.isEmpty():
-        raise EmptyDataExceptionError
-    validate_required_columns(df_src.columns, business_keys, date_column)
-
-
 def validate_required_columns(
     columns: list[str], business_keys: list[str], date_column: str
 ) -> None:
@@ -168,12 +162,28 @@ def normalize_snapshot_dates(df_src: DataFrame, date_column: str) -> DataFrame:
 def snapshot_timestamp(df_src: DataFrame, date_column: str) -> Column:
     """Validate the snapshot dates and return them as a timestamp expression.
 
+    Reject unsupported types and malformed strings before null and duplicate-row
+    validation, including with ANSI mode enabled.
+    """
+    normalized = timestamp_expression(df_src.schema, date_column)
+    if (
+        isinstance(df_src.schema[date_column].dataType, StringType)
+        and not df_src.filter(
+            col(date_column).isNotNull() & normalized.isNull()
+        ).isEmpty()
+    ):
+        raise _unparsed_date_error(date_column)
+    return normalized
+
+
+def timestamp_expression(schema: StructType, date_column: str) -> Column:
+    """The snapshot date as a timestamp; strings that cannot be parsed become null.
+
     Accept dates, timestamps (with or without a time zone), and strings parsed
     by Spark's timestamp cast. Dates, naive strings and timestamp_ntz values
-    use the session time zone. Reject unsupported types and malformed strings
-    before null and duplicate-row validation, including with ANSI mode enabled.
+    use the session time zone.
     """
-    date_type = df_src.schema[date_column].dataType
+    date_type = schema[date_column].dataType
     if not isinstance(
         date_type, DateType | TimestampType | TimestampNTZType | StringType
     ):
@@ -181,65 +191,106 @@ def snapshot_timestamp(df_src: DataFrame, date_column: str) -> Column:
             f"Snapshot date column {date_column!r} must be date, timestamp, "
             f"timestamp_ntz or string; got {date_type.simpleString()}"
         )
-    date_value = col(date_column)
     if isinstance(date_type, TimestampType):
-        return date_value
+        return col(date_column)
     if isinstance(date_type, StringType):
         # TRY_CAST returns null on parse failure regardless of ANSI settings.
-        normalized = f.expr(
-            f"try_cast({quote_identifier(date_column)} AS TIMESTAMP_LTZ)"
-        )
-        if not df_src.filter(date_value.isNotNull() & normalized.isNull()).isEmpty():
-            raise DataValidationError(
-                f"Snapshot date column {date_column!r} contains a value that "
-                "cannot be parsed as a timestamp"
-            )
-        return normalized
-    return date_value.cast(TimestampType())
+        return f.expr(f"try_cast({quote_identifier(date_column)} AS TIMESTAMP_LTZ)")
+    return col(date_column).cast(TimestampType())
 
 
-def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> int:
-    """Reject null keys/dates and rows that conflict on business key + snapshot date.
-
-    Exact duplicate rows are allowed; they are collapsed later in the pipeline.
-    Returns the latest snapshot date in epoch microseconds, computed in the same scan.
-    """
-    keys = [*config.business_keys, config.date_column]
-    df = df_src.drop(*config.non_copy_fields) if config.non_copy_fields else df_src
-    has_null = f.greatest(*[c.isNull() for c in cols(keys)], f.lit(False))
-    count_column = _temporary_column(keys, "_validation_count")
-    groups = (
-        df.distinct().groupBy(*cols(keys)).agg(f.count(f.lit(1)).alias(count_column))
+def _unparsed_date_error(date_column: str) -> DataValidationError:
+    return DataValidationError(
+        f"Snapshot date column {date_column!r} contains a value that "
+        "cannot be parsed as a timestamp"
     )
-    stats = groups.agg(
-        f.sum(f.when(has_null, f.col(count_column)).otherwise(0)).alias("null_rows"),
-        f.sum(f.when(~has_null & (f.col(count_column) > 1), 1).otherwise(0)).alias(
-            "conflicts"
-        ),
-        _max_micros(col(config.date_column)).alias("latest_snapshot"),
-    ).first()
-    if stats is None:
-        raise EmptyDataExceptionError
 
+
+@dataclass(frozen=True)
+class SourceSummary:
+    """What one pass over the source finds, so that later steps need not read it again."""
+
+    first_snapshot: int  # epoch microseconds
+    last_snapshot: int
+    has_duplicates: bool  # exact copies of a row
+
+
+def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> SourceSummary:
+    """Reject an empty source, unusable dates, null keys and conflicting rows.
+
+    Rows conflict if they share business key + snapshot date but differ. Exact
+    duplicate rows are allowed; they are collapsed later in the pipeline.
+
+    Reads the source once, and only the keys and dates of it. Whole rows are compared
+    in a second pass, only if some key has several rows for one date.
+    """
+    date_column = config.date_column
+    keys = [*config.business_keys, date_column]
+    snapshot_date = timestamp_expression(df_src.schema, date_column)
+    unparsed_column = _temporary_column(keys, "_validation_unparsed")
+    count_column = _temporary_column(keys, "_validation_count")
+    unparsed = col(date_column).isNotNull() & snapshot_date.isNull()
+    groups = (
+        df_src.select(
+            *cols(config.business_keys),
+            snapshot_date.alias(date_column),
+            unparsed.alias(unparsed_column),
+        )
+        .groupBy(*cols(keys))
+        .agg(
+            f.count(f.lit(1)).alias(count_column),
+            f.max(unparsed_column).alias(unparsed_column),
+        )
+    )
+    has_null = f.greatest(*[c.isNull() for c in cols(keys)], f.lit(False))
+    stats = groups.agg(
+        f.max(unparsed_column).alias("unparsed"),
+        f.sum(f.when(has_null, f.col(count_column)).otherwise(0)).alias("null_rows"),
+        f.max(f.col(count_column) > 1).alias("repeated"),
+        _micros(f.min(col(date_column))).alias("first_snapshot"),
+        _micros(f.max(col(date_column))).alias("last_snapshot"),
+    ).first()
+    # Without rows, every aggregate is null.
+    if stats is None or stats["null_rows"] is None:
+        raise EmptyDataExceptionError
+    if stats["unparsed"]:
+        raise _unparsed_date_error(date_column)
     if stats["null_rows"]:
         raise DataValidationError(
             f"{stats['null_rows']} source row(s) have a null value in business keys "
             f"or date_column {keys}"
         )
-    if stats["conflicts"]:
-        sample = [
-            r.asDict()
-            for r in groups.filter(f.col(count_column) > 1)
-            .select(*cols(keys))
-            .limit(MAX_REPORTED_CONFLICTS)
-            .collect()
-        ]
+    if stats["repeated"]:
+        _reject_conflicting_rows(
+            df_src.withColumn(date_column, snapshot_date), config, keys
+        )
+    return SourceSummary(
+        first_snapshot=stats["first_snapshot"],
+        last_snapshot=stats["last_snapshot"],
+        has_duplicates=stats["repeated"],
+    )
+
+
+def _reject_conflicting_rows(
+    df_src: DataFrame, config: SCD2Config, keys: list[str]
+) -> None:
+    count_column = _temporary_column(keys, "_validation_count")
+    conflicts = (
+        df_src.drop(*(config.non_copy_fields or []))
+        .distinct()
+        .groupBy(*cols(keys))
+        .agg(f.count(f.lit(1)).alias(count_column))
+        .filter(f.col(count_column) > 1)
+        .select(*cols(keys))
+    )
+    count = conflicts.count()
+    if count:
+        sample = [r.asDict() for r in conflicts.limit(MAX_REPORTED_CONFLICTS).collect()]
         raise DataValidationError(
-            f"{stats['conflicts']} business key + {config.date_column} combination(s) "
+            f"{count} business key + {config.date_column} combination(s) "
             f"have conflicting rows with different values, e.g. {sample}. Deduplicate "
             "the source so each key has at most one row per snapshot."
         )
-    return int(stats["latest_snapshot"])
 
 
 def validate_target(
@@ -308,9 +359,9 @@ def validate_data_freshness(
     Returns the latest `valid_from` and the last known snapshot in epoch microseconds.
     """
     row = df_tgt.agg(
-        _max_micros(col(config.scd_columns.valid_from)).alias("valid_from"),
-        _max_micros(
-            f.when(~is_active(config), col(config.scd_columns.valid_until))
+        _micros(f.max(col(config.scd_columns.valid_from))).alias("valid_from"),
+        _micros(
+            f.max(f.when(~is_active(config), col(config.scd_columns.valid_until)))
         ).alias("closed"),
     ).first()
     if row is None or row["valid_from"] is None:
@@ -331,13 +382,13 @@ def validate_data_freshness(
 # ---------------------------------------------------------------------------
 
 
-def _max_micros(column: Column) -> Column:
-    """Latest timestamp as epoch microseconds.
+def _micros(timestamp: Column) -> Column:
+    """A timestamp as epoch microseconds.
 
     Collecting a timestamp converts it to the Python process time zone, which is
     ambiguous around daylight saving changes; an integer is exact.
     """
-    return f.unix_micros(f.max(column.cast(TimestampType())))
+    return f.unix_micros(timestamp.cast(TimestampType()))
 
 
 def _format_micros(micros: int) -> str:
@@ -498,52 +549,55 @@ def filter_for_changes(
     )
 
 
-def process_deletions(df: DataFrame, config: SCD2Config) -> DataFrame:
+def process_deletions(
+    df: DataFrame, config: SCD2Config, source: SourceSummary
+) -> DataFrame:
+    """Add a `COL_DELETED` row at the first snapshot date that a key is missing from."""
     date_col = config.date_column
-    date_col_r = f"{date_col}{SNAPSHOT_DATE_SUFFIX}"
+    date = col(date_col)
+    last_snapshot = f.timestamp_micros(f.lit(source.last_snapshot))
 
+    if source.first_snapshot == source.last_snapshot:
+        # Any earlier rows are target versions, which all have one date.
+        df = df.withColumn(
+            COL_NEXT_DATE_AVAILABLE, f.when(date < last_snapshot, last_snapshot)
+        )
+    else:
+        df = _with_next_snapshot_date(df, date_col)
+
+    window = Window.partitionBy(*cols(config.business_keys)).orderBy(date)
+    df = df.withColumn(COL_DATE_LEAD, f.lead(date).over(window))
+    is_missing = (f.col(COL_NEXT_DATE_AVAILABLE) != f.col(COL_DATE_LEAD)) | (
+        f.col(COL_DATE_LEAD).isNull() & (date != last_snapshot)
+    )
+
+    # One pass that gives each row once or twice; a union would compute `df` twice.
+    def event(event_date: Column, deleted: bool) -> Column:
+        return f.struct(event_date.alias(date_col), f.lit(deleted).alias(COL_DELETED))
+
+    row = event(date, False)
+    deletion = event(f.col(COL_NEXT_DATE_AVAILABLE), True)
+    events = f.when(is_missing, f.array(row, deletion)).otherwise(f.array(row))
+    others = [
+        c
+        for c in df.columns
+        if c not in (date_col, COL_NEXT_DATE_AVAILABLE, COL_DATE_LEAD)
+    ]
+    return df.select(*cols(others), f.inline(events))
+
+
+def _with_next_snapshot_date(df: DataFrame, date_col: str) -> DataFrame:
+    date_col_r = f"{date_col}{SNAPSHOT_DATE_SUFFIX}"
     snapshot_dates = (
-        df.select(col(date_col))
+        df.select(col(date_col).alias(date_col_r))
         .distinct()
         .withColumn(
             COL_NEXT_DATE_AVAILABLE,
-            f.lead(col(date_col)).over(Window.orderBy(col(date_col))),
-        )
-        .withColumnRenamed(date_col, date_col_r)
-    )
-
-    max_row = snapshot_dates.agg(f.max(col(date_col_r)).alias("max_date")).first()
-    max_snapshot_date = max_row.max_date if max_row else None
-
-    bk_window = Window.partitionBy(*cols(config.business_keys)).orderBy(col(date_col))
-
-    df_flagged = (
-        df.join(snapshot_dates, col(date_col) == col(date_col_r), "left")
-        .withColumn(COL_DATE_LEAD, f.lead(col(date_col)).over(bk_window))
-        .withColumn(
-            COL_DELETED,
-            f.when(
-                (f.col(COL_NEXT_DATE_AVAILABLE) != f.col(COL_DATE_LEAD))
-                | (
-                    f.col(COL_DATE_LEAD).isNull() & (col(date_col) != max_snapshot_date)
-                ),
-                True,
-            ).otherwise(False),
+            f.lead(col(date_col_r)).over(Window.orderBy(col(date_col_r))),
         )
     )
-
-    base_cols = df_flagged.drop(
-        COL_NEXT_DATE_AVAILABLE, COL_DATE_LEAD, date_col_r
-    ).columns
-    return (
-        df_flagged.drop(COL_NEXT_DATE_AVAILABLE, COL_DATE_LEAD, date_col_r)
-        .withColumn(COL_DELETED, f.lit(False))
-        .union(
-            df_flagged.where(f.col(COL_DELETED))
-            .drop(date_col, COL_DATE_LEAD, date_col_r)
-            .withColumnRenamed(COL_NEXT_DATE_AVAILABLE, date_col)
-            .select(*cols(base_cols))
-        )
+    return df.join(snapshot_dates, col(date_col) == col(date_col_r), "left").drop(
+        date_col_r
     )
 
 

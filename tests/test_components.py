@@ -114,49 +114,34 @@ class TestSCD2ColumnNames:
 class TestValidation:
     """Test cases for SCD2Validator class."""
 
-    def test_validate_inputs_empty_business_keys(self):
-        """Test that validate_inputs reports missing columns when business keys are empty."""
-        df_mock = MagicMock()
-        df_mock.isEmpty.return_value = False
-        df_mock.columns = ["id", "name", "snapshot_date"]
+    def test_required_columns(self):
+        """Business keys and the date column must exist in the source."""
+        columns = ["id", "name", "snapshot_date"]
+        transforms.validate_required_columns(columns, ["id"], "snapshot_date")
+        for keys, date_column in ((["id"], ""), (["key"], "snapshot_date")):
+            with pytest.raises(ValueError, match="Missing required columns"):
+                transforms.validate_required_columns(columns, keys, date_column)
 
-        # empty business_keys means no column check is performed — should not raise
-        transforms.validate_inputs(df_mock, [], "snapshot_date")
-
-    def test_validate_inputs_empty_date_column(self):
-        """Test validation raises when date column is missing from DataFrame."""
-        df_mock = MagicMock()
-        df_mock.isEmpty.return_value = False
-        df_mock.columns = ["id", "name", "snapshot_date"]
-
-        with pytest.raises(ValueError, match="Missing required columns"):
-            transforms.validate_inputs(df_mock, ["id"], "")
-
-    def test_validate_inputs_empty_dataframe(self):
-        """Test validation with empty DataFrame."""
-        df_mock = MagicMock()
-        df_mock.isEmpty.return_value = True
-
+    @pytest.mark.parametrize("date_type", ["date", "string"])
+    def test_empty_source_is_rejected(self, spark, date_type):
+        """An empty source must not look like a snapshot that deletes every key."""
+        source = spark.createDataFrame([], f"id int, snapshot_date {date_type}")
         with pytest.raises(EmptyDataExceptionError):
-            transforms.validate_inputs(df_mock, ["id"], "snapshot_date")
+            transforms.validate_source_rows(source, SCD2Config.create("id"))
 
-    def test_validate_inputs_missing_columns(self):
-        """Test validation with missing required columns."""
-        df_mock = MagicMock()
-        df_mock.isEmpty.return_value = False
-        df_mock.columns = ["id", "name"]  # missing snapshot_date
-
-        with pytest.raises(ValueError, match="Missing required columns"):
-            transforms.validate_inputs(df_mock, ["id"], "snapshot_date")
-
-    def test_validate_inputs_success(self):
-        """Test successful validation."""
-        df_mock = MagicMock()
-        df_mock.isEmpty.return_value = False
-        df_mock.columns = ["id", "name", "snapshot_date"]
-
-        # Should not raise any exception
-        transforms.validate_inputs(df_mock, ["id"], "snapshot_date")
+    def test_source_summary(self, spark):
+        """One pass finds the snapshot dates and whether any row is repeated."""
+        rows = [(1, "1970-01-02"), (1, "1970-01-01"), (2, "1970-01-02")]
+        schema = "id int, snapshot_date string"
+        config = SCD2Config.create("id")
+        day = 24 * 60 * 60 * 1_000_000
+        summary = transforms.validate_source_rows(
+            spark.createDataFrame(rows, schema), config
+        )
+        assert summary.last_snapshot - summary.first_snapshot == day
+        assert not summary.has_duplicates
+        repeated = spark.createDataFrame([*rows, rows[0]], schema)
+        assert transforms.validate_source_rows(repeated, config).has_duplicates
 
     def test_validate_config_empty_business_keys(self):
         """Test config validation with empty business keys."""

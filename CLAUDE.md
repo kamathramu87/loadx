@@ -84,10 +84,10 @@ SCD2Loader.transform()
   → SCD2Config.create()               # Build config from parameters
   → SCD2Loader._process()
       → transforms.validate_config()          # Keys, source_type, output column name collisions
-      → transforms.validate_inputs()          # Non-empty DataFrame, required columns
+      → transforms.validate_required_columns() # Business keys and date column exist
       → transforms.validate_source_columns()  # Reserved names, ignore/non_copy columns exist
-      → transforms.normalize_snapshot_dates() # Cast date column to TimestampType
-      → transforms.validate_source_rows()     # Null keys/dates, conflicting rows per key + date
+      → transforms.validate_source_rows()     # Empty source, bad dates, null keys, conflicting rows per key + date
+      → transforms.timestamp_expression()     # Cast date column to TimestampType
       → transforms.prepare_source_data()      # Add placeholder SCD2 columns
       → transforms.validate_target()          # Target columns, one active row per key (if target)
       → transforms.handle_incremental_load()  # Merge active target rows (if target)
@@ -111,6 +111,7 @@ SCD2Loader.load()
 
 - **Change detection**: Two hash columns — `row_hash` (content only) and `row_hash_changed` (includes delete flag). A record is considered changed when `row_hash_changed` differs from the previous snapshot via a window `lag()`. Hashes are SHA-256 over JSON of the sorted columns with explicit nulls, excluding business keys and `ignore_columns`; changing this format changes stored hash values.
 - **Deletion handling**: Deletions are detected by comparing source business keys between consecutive snapshots. Deleted records get a `delete_flag=True` and a closed `valid_until` date.
+- **Source reads**: The source may be an expensive query, so each action or self-join on it costs a full read. `validate_source_rows()` collects everything it can in one narrow pass (`SourceSummary`), and whole rows are only shuffled once. Do not use `cache()`, which Databricks serverless rejects.
 - **Incremental loads**: When a `df_tgt` is passed, only its active records (`valid_until == open_end_date`) are merged with source data; closed history rows are excluded because they would tie on the target date in the date-ordered windows. Only changed records (by hash) flow through the pipeline.
 - **SCD2 column names are configurable** via `SCD2ColumnNames` dataclass — all output column names can be overridden.
 - **`ignore_columns`**: List of column names excluded from hash calculations (e.g., audit timestamps that shouldn't trigger SCD2 changes).
