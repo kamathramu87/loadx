@@ -7,6 +7,8 @@ A PySpark library for loading dimension and lookup tables:
 - **Overwrite** (`OverwriteLoader`) replaces a whole table or part of it.
 - **Change feed** (`CDCLoader`) applies insert, update and delete records, with or without history.
 
+You can also [declare the table on a function](#declare-a-table) with `@loadx.table`, giving its primary key and write strategy.
+
 SCD2 history uses valid_from/valid_until date ranges, SHA-256 hash-based change detection, and active/delete flags.
 
 ## Installation
@@ -135,6 +137,31 @@ writers for each dimension because transformation reads precede the atomic merge
 `OldDataExceptionError`, even if that load changed nothing. This needs permission to
 alter the table. Re-sending the latest snapshot is safe. Empty sources retain the transformer's validation error.
 The merge follows [Databricks MERGE semantics](https://docs.databricks.com/aws/en/delta/merge).
+
+### Declare a table
+
+`@loadx.table` keeps a table's name, primary key and write strategy next to the function
+that returns its rows:
+
+```python
+import loadx
+
+
+@loadx.table(
+    name="catalog.schema.dim_employee",
+    primary_key="employee_id",
+    write_strategy="scd2",
+)
+def dim_employee():
+    return spark.table("staging.employee")
+
+
+dim_employee.load()
+```
+
+Nothing is written until you call `load()`, which returns the complete table. The
+strategies are `scd1`, `scd2`, `overwrite`, `cdc_scd1` and `cdc_scd2`. See
+[declare a table](https://kamathramu87.github.io/loadx/#declare-a-table) for their options.
 
 ### Load past snapshots in one call
 

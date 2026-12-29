@@ -1,6 +1,13 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+- Add the `@loadx.table` decorator, which declares a table's name, primary key and write
+  strategy (`scd1`, `scd2`, `overwrite`, `cdc_scd1` or `cdc_scd2`) on the function that
+  returns its rows. The loader classes are unchanged.
+
 0.2.0 (2026-12-29)
 ------------------
 
