@@ -23,10 +23,12 @@ One-time setup:
    GRANT USE SCHEMA, CREATE TABLE ON SCHEMA workspace.default TO `<application ID>`;
    ```
 
-5. In the GitHub repository settings, create an environment named `databricks-free`.
+5. Open SQL Warehouses, select the warehouse, choose Permissions, and give
+   `loadx-github` the `Can use` permission. The job tests the generated SQL there.
+6. In the GitHub repository settings, create an environment named `databricks-free`.
    Under deployment branches, allow only `main`, so that a workflow edited on another
    branch cannot read the secrets.
-6. Add three secrets to that environment: `DATABRICKS_HOST`, the workspace address up
+7. Add three secrets to that environment: `DATABRICKS_HOST`, the workspace address up
    to and including `.com`, `DATABRICKS_CLIENT_ID`, the application ID, and
    `DATABRICKS_CLIENT_SECRET`.
 

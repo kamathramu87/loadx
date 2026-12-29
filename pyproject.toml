@@ -119,3 +119,7 @@ required-imports = ["from __future__ import annotations"]
 [tool.deptry]
 # Declares its own dependencies inline and runs with `uv run --script`.
 extend_exclude = ["scripts/build_docs_font\\.py"]
+
+[tool.deptry.per_rule_ignores]
+# Preinstalled in Databricks and only imported by the integration notebook.
+DEP001 = ["databricks"]
