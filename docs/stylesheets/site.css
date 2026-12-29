@@ -1,0 +1,226 @@
+/* A quiet page: white header, thin lines, one accent colour. */
+:root {
+  --loadx-ink: #10232f;
+  --loadx-amber: #f3b13c;
+}
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #ffffff;
+  --md-primary-bg-color: var(--loadx-ink);
+  --md-primary-bg-color--light: #5b707d;
+  --md-default-fg-color: var(--loadx-ink);
+  --md-default-fg-color--light: #5b707d;
+  --md-typeset-color: #263b48;
+  --md-typeset-a-color: #0b6b86;
+  --md-accent-fg-color: #084f63;
+  --md-code-bg-color: #f3f6f7;
+  --loadx-line: #dfe7eb;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 203;
+  --md-primary-fg-color: #0d1c26;
+  --md-primary-bg-color: #f3f6f7;
+  --md-primary-bg-color--light: #9fb1bb;
+  --md-default-bg-color: #0d1c26;
+  --md-default-fg-color: #f3f6f7;
+  --md-default-fg-color--light: #9fb1bb;
+  --md-typeset-color: #dbe4e8;
+  --md-code-bg-color: #152a37;
+  --md-footer-bg-color: #0d1c26;
+  --md-typeset-a-color: #6cc5dc;
+  --md-accent-fg-color: #a3deed;
+  --loadx-line: #243d4c;
+}
+
+.md-header,
+.md-header--shadow {
+  border-bottom: 1px solid var(--loadx-line);
+  box-shadow: none;
+}
+
+/* Drop the default book icon: the site name is the logo. */
+.md-header__button.md-logo,
+.md-nav__title .md-nav__button.md-logo {
+  display: none;
+}
+
+.md-search__form {
+  background-color: var(--md-default-bg-color);
+  border: 1px solid var(--loadx-line);
+  border-radius: 0.3rem;
+}
+
+[data-md-color-scheme] .md-search__input::placeholder,
+[data-md-color-scheme] .md-search__input + .md-search__icon {
+  color: var(--md-default-fg-color--light);
+}
+
+/* On phones the menu opens with a coloured banner by default. */
+.md-nav--primary .md-nav__title[for="__drawer"] {
+  background-color: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+}
+
+.md-nav__source {
+  background-color: var(--md-code-bg-color);
+  color: var(--md-default-fg-color);
+}
+
+/* A line between the menu and the page, with larger menu text. */
+@media screen and (min-width: 76.25em) {
+  .md-content {
+    border-left: 1px solid var(--loadx-line);
+  }
+
+  .md-sidebar--primary .md-nav {
+    font-size: 0.75rem;
+  }
+}
+
+.md-typeset :is(p, li, td) a:not(.md-button, .headerlink, .footnote-ref) {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.md-typeset .grid.cards a:not(.headerlink) {
+  text-decoration: none;
+}
+
+.md-nav__link--active {
+  font-weight: 700;
+}
+
+.md-typeset h1 {
+  font-size: 2.2rem;
+  margin-bottom: 1rem;
+}
+
+.md-typeset h2 {
+  font-size: 1.45rem;
+  margin-top: 2.2rem;
+}
+
+.md-typeset pre > code,
+.md-typeset .admonition,
+.md-typeset details {
+  border-radius: 0.3rem;
+}
+
+.md-typeset .admonition,
+.md-typeset details {
+  border-width: 0 0 0 0.2rem;
+  box-shadow: none;
+}
+
+.md-typeset table:not([class]) {
+  border: 0;
+  border-radius: 0;
+  font-size: 0.7rem;
+}
+
+.md-typeset table:not([class]) th {
+  border-bottom: 2px solid var(--loadx-line);
+  min-width: 4rem;
+}
+
+.md-typeset table:not([class]) td {
+  border-top: 1px solid var(--loadx-line);
+}
+
+.md-typeset table:not([class]) td code {
+  white-space: nowrap;
+}
+
+/* Rows of example data: keep dates on one line and scroll sideways instead. */
+.md-typeset .data table:not([class]) :is(th, td) {
+  padding-right: 0.6em;
+  white-space: nowrap;
+}
+
+/* Error texts are long, so let them wrap. */
+.md-typeset .problems table:not([class]) td code {
+  white-space: normal;
+}
+
+/* On phones, show each problem as a block instead of three thin columns. */
+@media screen and (max-width: 44.9375em) {
+  .md-typeset .problems .md-typeset__table,
+  .md-typeset .problems table:not([class]),
+  .md-typeset .problems :is(tbody, tr, td) {
+    display: block;
+  }
+
+  .md-typeset .problems thead {
+    display: none;
+  }
+
+  .md-typeset .problems tr {
+    border-top: 1px solid var(--loadx-line);
+    padding: 0.6rem 0;
+  }
+
+  .md-typeset .problems table:not([class]) td {
+    border: 0;
+    padding: 0.2rem 0;
+  }
+
+  .md-typeset .problems td:first-child {
+    font-weight: 700;
+  }
+
+  .md-typeset .problems td:nth-child(2)::before {
+    content: "Cause: ";
+    font-weight: 700;
+  }
+
+  .md-typeset .problems td:nth-child(3)::before {
+    content: "Fix: ";
+    font-weight: 700;
+  }
+}
+
+.md-typeset .grid.cards > ul > li {
+  border: 1px solid var(--loadx-line);
+  border-radius: 0.3rem;
+}
+
+.md-typeset .grid.cards > ul > li:hover {
+  border-color: var(--loadx-amber);
+  box-shadow: none;
+}
+
+.md-typeset .md-button {
+  border-radius: 0.3rem;
+  border: 1px solid var(--loadx-line);
+  color: var(--md-default-fg-color);
+  padding: 0.45em 1.4em;
+}
+
+.md-typeset .md-button:hover {
+  background-color: var(--md-code-bg-color);
+  border-color: var(--loadx-amber);
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset .md-button--primary,
+.md-typeset .md-button--primary:hover {
+  background-color: var(--loadx-amber);
+  border-color: var(--loadx-amber);
+  color: var(--loadx-ink);
+}
+
+.md-footer,
+.md-footer-meta {
+  background-color: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+}
+
+.md-footer {
+  border-top: 1px solid var(--loadx-line);
+}
+
+.md-footer-meta.md-typeset a,
+.md-footer-meta .md-copyright {
+  color: var(--md-default-fg-color--light);
+}

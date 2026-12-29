@@ -126,6 +126,10 @@ SCD2Loader.load()
 - **PySpark 3.5 and 4 are both supported**: the dependency groups `spark3` (default) and `spark4` hold matching Delta versions, and CI runs the tests on both.
 - **Python 3.11 is the minimum** and CI tests it alongside 3.13, so avoid syntax and stdlib features added after 3.11.
 
+### Documentation
+
+The site is MkDocs Material: `docs/load/` has a page per strategy, `docs/guides/` one per task, `docs/reference/` the lookup pages and `docs/api/` the generated reference. Keep pages short: say what it does, show a small example, then the rules. Section links from the former single page are redirected by `docs/javascripts/old-links.js`, so update it when a page or heading it names moves. README links to the site instead of repeating it.
+
 ### Testing
 
 Tests use `chispa` for PySpark DataFrame assertions. Session-scoped `spark` fixture in `conftest.py` is reused across all tests (local[1], test-optimized). `data_day1/day2/day3` fixtures simulate multi-day employee snapshots for integration tests.

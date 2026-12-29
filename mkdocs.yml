@@ -1,13 +1,56 @@
 site_name: loadx
+site_description: Load dimension tables with PySpark
+site_url: https://kamathramu87.github.io/loadx/
+repo_url: https://github.com/kamathramu87/loadx
+repo_name: kamathramu87/loadx
+
 theme:
   name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - content.code.copy
+    - content.tabs.link
+    - navigation.footer
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - search.suggest
+    - toc.follow
 
 extra_css:
   - stylesheets/fonts.css
+  - stylesheets/site.css
+
+extra_javascript:
+  - javascripts/old-links.js
 
 markdown_extensions:
+  - admonition
+  - attr_list
+  - footnotes
+  - md_in_html
+  - pymdownx.details
   - pymdownx.highlight
   - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - tables
+  - toc:
+      permalink: true
 
 plugins:
   - search
@@ -22,17 +65,39 @@ plugins:
             show_signature_annotations: true
             members_order: source
 
+# Broken links between pages and to headings fail `make docs-test`.
+validation:
+  links:
+    anchors: warn
+
 nav:
-  - Home: index.md
-  - API Reference:
-      - Strategies:
-          - SCD2 (History):
-              - Loader: api/scd2/loader.md
-              - Config: api/scd2/config.md
-              - Transforms: api/scd2/transforms.md
-              - SQL generation: api/scd2/sql.md
-          - SCD1 (Upsert): api/scd1/loader.md
-          - Overwrite: api/overwrite/loader.md
-          - Change feed (CDC): api/cdc/loader.md
-      - Declare a table: api/declarative.md
+  - Getting started:
+      - Introduction: index.md
+      - Installation: installation.md
+      - Quickstart: quickstart.md
+  - Load data:
+      - Choose a strategy: load/index.md
+      - Keep history (SCD2): load/scd2.md
+      - Update in place (SCD1): load/scd1.md
+      - Overwrite: load/overwrite.md
+      - Change feed (CDC): load/cdc.md
+      - Declare a table: load/declare.md
+  - Guides:
+      - Load past snapshots: guides/history-load.md
+      - Add new columns: guides/new-columns.md
+      - Generate SQL: guides/generate-sql.md
+      - Merge rows yourself: guides/transform.md
+  - Reference:
+      - Common problems: reference/common-problems.md
+      - Output columns: reference/output-columns.md
+      - Input validation: reference/input-validation.md
       - Exceptions: api/exceptions.md
+      - API:
+          - SCD2Loader: api/scd2/loader.md
+          - SCD2 config: api/scd2/config.md
+          - SCD2 transforms: api/scd2/transforms.md
+          - SQL generation: api/scd2/sql.md
+          - SCD1Loader: api/scd1/loader.md
+          - OverwriteLoader: api/overwrite/loader.md
+          - CDCLoader: api/cdc/loader.md
+          - loadx.table: api/declarative.md

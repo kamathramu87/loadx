@@ -1,0 +1,56 @@
+# Common problems
+
+Search this page for the text of your error. Column names and dates in the messages will
+differ. None of these errors changes rows in the table, so you can fix the
+cause and run the load again.
+
+<div class="problems" markdown>
+
+## Snapshots and dates
+
+| Error or symptom | Cause | Fix |
+|---|---|---|
+| `Source data (...) is older than target data (...)` | The table was already loaded with a later snapshot. | Load snapshots in date order. To add older history, load everything into a new table; see [load past snapshots](../guides/history-load.md). |
+| `Missing required columns: ['snapshot_date']` | The source has no column with the default date name, or a business key is misspelled. | Pass your column's name as `date_column`. If the data has no date, add one: `df.withColumn("snapshot_date", f.current_date())`, with `f` from `import pyspark.sql.functions as f`. |
+| `contains a value that cannot be parsed as a timestamp` | The date is a string in a format such as `31/01/2024`. | Parse it first: `f.to_date("snapshot_date", "dd/MM/yyyy")`. |
+| A corrected row does not appear, and there is no error | Rows dated on or before the latest `valid_from` in the table are ignored. | Send the correction with a later snapshot date. |
+
+## Keys and duplicates
+
+| Error or symptom | Cause | Fix |
+|---|---|---|
+| `have conflicting rows with different values` | One key has several different rows for the same snapshot date. | Keep one row per key and date, or add the column that tells the rows apart to `business_keys`. |
+| `Source has different rows for the same business key` | `SCD1Loader` found several different rows for one key. | Pass only the latest row for each key. |
+| `have a null value in business keys or date_column` | A key or date is empty. | Fix or filter out those rows. |
+| `Different changes have the same business key and sequence` | `CDCLoader` cannot tell which of two changes came last. | Add a column to `sequence_columns` that orders them, such as a log position. |
+| `Changes differ from the stored ...` with the same sequence or time | A change arrived in a later batch than another one with the same sequence. | Load all changes that share a sequence value in one batch. |
+| `Target has more than one active record for business key(s)` | The table was changed outside loadx, two loads ran at once, or the key was changed. | Close the extra versions, use the original `business_keys`, and run one load at a time per table. |
+
+## Columns and options
+
+| Error or symptom | Cause | Fix |
+|---|---|---|
+| `Target DataFrame is missing columns: [...]` | The source has a new column. | Pass `add_new_columns=True` to `load()` to [add it to the table](../guides/new-columns.md), or list it in `non_copy_fields` to leave it out. After adding it, keys with a value in the new column get a new version. |
+| `Target DataFrame is missing columns: ['latest_record_flag']` | `enable_latest_record_flag` was switched on after the first load. | Leave it off, or rebuild the table with it on. |
+| `Merge source is missing target columns: [...]` | The table has a column that the source no longer has. | Add it back to the source, for example as nulls: `df.withColumn("city", f.lit(None).cast("string"))`. Keys that had a value get a new version. |
+| `delete_flag` is reported missing | `source_type` differs from earlier loads. | Use the same `source_type` for every load of a table. |
+| `Source columns use names reserved for SCD2 output or processing` | A source column is called, for example, `valid_from`. | Rename it, or rename the output column with `scd_columns`. |
+| `Unknown scd_columns keys: [...]` | A key in the `scd_columns` dict is misspelled. | Use one of the valid keys listed in the message. |
+| `Map columns cannot be compared for changes: [...]` | Spark cannot compare maps or remove duplicate rows that contain them. | Convert the column, for example with `f.to_json("tags")`, or for SCD2 list it in `non_copy_fields` to leave it out. |
+| `Target has rows with active_flag = true whose valid_until differs from open_end_date` | `open_end_date` or the Spark session time zone differs from earlier loads. | Use the values the table was written with. |
+| `Unknown values in operation column` | The change feed uses codes loadx does not know. | Describe them with `CDCOperations`. |
+| `Source and target columns differ` | `SCD1Loader`, `OverwriteLoader` or `CDCLoader.load_scd1()` got different columns from the table's. | Make the column names match. The order does not matter. For new source columns, pass `add_new_columns=True`. |
+| `Source has rows that do not match replace_where` | Some source rows are outside the slice being replaced. | Filter the source with the same condition. |
+
+## Spark and tables
+
+| Error or symptom | Cause | Fix |
+|---|---|---|
+| `Failed to find the data source: delta` | The Spark session has no Delta support. | Run on Databricks, or [set up Delta](https://docs.delta.io/latest/quick-start.html) in your session. |
+| `SCHEMA_NOT_FOUND` | loadx creates tables but not schemas. | Run `CREATE SCHEMA` first, or check the name. |
+| `must be an unquoted table identifier` | The table name has backticks, an empty part or more than three parts. | Pass `catalog.schema.table` without backticks. |
+| `Empty dataframe, exiting ... load` | The source has no rows. | Check the filter or path that produced it. To skip empty batches, catch `EmptyDataExceptionError`. |
+| `TABLE_OR_VIEW_NOT_FOUND` when running `script.preview` | The preview reads the target table, which does not exist yet. | Run the first statement of the script to create it, or run the full load. |
+| `loadx: ...` when running generated SQL | The script found invalid source or target data. | The text after `loadx:` names the problem. The causes are the same as above. |
+
+</div>
