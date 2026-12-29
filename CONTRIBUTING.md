@@ -6,7 +6,7 @@ The Databricks Asset Bundle in `databricks.yml` builds this checkout into a whee
 deploys the `loadx-integration` job (bundle key `scd2_integration`). Its serverless
 notebook installs that wheel with `--no-deps` (Databricks supplies Spark), restarts
 Python, and tests every loader against real Delta tables: SCD2, SCD1, overwrite,
-generated SQL and CDC. It does not invoke pytest or import the source checkout. All
+append, generated SQL and CDC. It does not invoke pytest or import the source checkout. All
 scenarios run even if one fails, and any failure then fails the job.
 
 The notebook header selects serverless environment version 5, because version 1 has
@@ -49,6 +49,7 @@ tables in cleanup. The checks cover:
 - SCD1: updates, inserts, null values, replay, keys absent from the source, and several
   snapshots in one load.
 - Overwrite: the whole table and a `replace_where` slice.
+- Append: new and repeated rows, and an empty batch.
 - Generated SQL: the same rows as `load()` after each of four snapshots, and the preview.
   The script runs on the job's serverless compute and, if `sql_warehouse` is set, in a
   SQL warehouse too.

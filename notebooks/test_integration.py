@@ -63,6 +63,7 @@ from importlib.metadata import version
 from uuid import uuid4
 
 from loadx import (
+    AppendLoader,
     CDCLoader,
     CDCOperations,
     OverwriteLoader,
@@ -324,6 +325,31 @@ def test_overwrite(new_table):
     require_rows(
         loader.load(rows((6, "US", 60)), table), [(6, "US", 60)], "Whole table"
     )
+
+
+# COMMAND ----------
+
+
+def test_append(new_table):
+    table = new_table()
+    loader = AppendLoader(spark)
+
+    def rows(*values):
+        return spark.createDataFrame(list(values), "id int, kind string")
+
+    first = [(1, "click"), (2, "view")]
+    require_rows(loader.load(rows(*first), table), first, "First load")
+    # Columns are matched by name, and a repeated row is stored again.
+    second = rows((1, "click"), (3, "buy")).select("kind", "id")
+    expected = [*first, (1, "click"), (3, "buy")]
+    require_rows(loader.load(second, table), expected, "Second load")
+    require_rows(loader.load(rows(), table), expected, "Empty load")
+    require_error(
+        lambda: loader.load(rows((4, "buy")).drop("kind"), table),
+        DataValidationError,
+        "columns differ",
+    )
+    require_rows(spark.table(quote_table(table)), expected, "After a rejected load")
 
 
 # COMMAND ----------
@@ -626,6 +652,7 @@ scenarios[
 scenarios["SCD1"] = test_scd1
 scenarios["SCD1 snapshots"] = test_scd1_snapshots
 scenarios["Overwrite: whole table and slice"] = test_overwrite
+scenarios["Append"] = test_append
 scenarios["Declared with loadx.table"] = test_declared_table
 scenarios["New source columns"] = test_new_columns
 sql_engines = {"notebook": run_in_notebook}

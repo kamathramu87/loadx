@@ -6,6 +6,7 @@ from enum import StrEnum
 from functools import update_wrapper
 from typing import TYPE_CHECKING, Any, Generic, ParamSpec
 
+from loadx.append.loader import AppendLoader
 from loadx.cdc.loader import CDCLoader
 from loadx.exceptions import BusinessKeysEmptyError, ConfigurationError
 from loadx.overwrite.loader import OverwriteLoader
@@ -28,6 +29,7 @@ class WriteStrategy(StrEnum):
         SCD1: Update rows in place, with `SCD1Loader.load()`.
         SCD2: Keep every version, with `SCD2Loader.load()`.
         OVERWRITE: Replace the table or part of it, with `OverwriteLoader.load()`.
+        APPEND: Add rows and keep the existing ones, with `AppendLoader.load()`.
         CDC_SCD1: Apply a change feed without history, with `CDCLoader.load_scd1()`.
         CDC_SCD2: Apply a change feed with history, with `CDCLoader.load_scd2()`.
     """
@@ -35,6 +37,7 @@ class WriteStrategy(StrEnum):
     SCD1 = "scd1"
     SCD2 = "scd2"
     OVERWRITE = "overwrite"
+    APPEND = "append"
     CDC_SCD1 = "cdc_scd1"
     CDC_SCD2 = "cdc_scd2"
 
@@ -43,6 +46,7 @@ _LOADERS: dict[WriteStrategy, tuple[type, str]] = {
     WriteStrategy.SCD1: (SCD1Loader, "load"),
     WriteStrategy.SCD2: (SCD2Loader, "load"),
     WriteStrategy.OVERWRITE: (OverwriteLoader, "load"),
+    WriteStrategy.APPEND: (AppendLoader, "load"),
     WriteStrategy.CDC_SCD1: (CDCLoader, "load_scd1"),
     WriteStrategy.CDC_SCD2: (CDCLoader, "load_scd2"),
 }
@@ -113,11 +117,11 @@ def table(
     Args:
         name: Unquoted table, schema.table, or catalog.schema.table name. The table is
             created by the first load; its schema must exist.
-        write_strategy: `"scd1"`, `"scd2"`, `"overwrite"`, `"cdc_scd1"` or
-            `"cdc_scd2"`. See `WriteStrategy`.
+        write_strategy: `"scd1"`, `"scd2"`, `"overwrite"`, `"append"`,
+            `"cdc_scd1"` or `"cdc_scd2"`. See `WriteStrategy`.
         primary_key: Column(s) that uniquely identify a row, called `business_keys` in
-            the loaders. Required by every strategy except `"overwrite"`, which does
-            not use a key and rejects one.
+            the loaders. Required by every strategy except `"overwrite"` and
+            `"append"`, which do not use a key and reject one.
         **options: Any other parameter of the loader method that the strategy uses,
             such as `date_column` for `"scd2"` or `sequence_columns` for `"cdc_scd1"`.
 

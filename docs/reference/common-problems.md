@@ -19,6 +19,7 @@ cause and run the load again.
 
 | Error or symptom | Cause | Fix |
 |---|---|---|
+| Every row is there twice | `AppendLoader` ran twice for the same data. | Remove the extra rows, and use a [strategy that can be repeated](../load/append.md). |
 | `have conflicting rows with different values` | One key has several different rows for the same snapshot date. | Keep one row per key and date, or add the column that tells the rows apart to `business_keys`. |
 | `Source has different rows for the same business key` | `SCD1Loader` found several different rows for one key. | Pass only the latest row for each key. |
 | `have a null value in business keys or date_column` | A key or date is empty. | Fix or filter out those rows. |
@@ -39,7 +40,7 @@ cause and run the load again.
 | `Map columns cannot be compared for changes: [...]` | Spark cannot compare maps or remove duplicate rows that contain them. | Convert the column, for example with `f.to_json("tags")`, or for SCD2 list it in `non_copy_fields` to leave it out. |
 | `Target has rows with active_flag = true whose valid_until differs from open_end_date` | `open_end_date` or the Spark session time zone differs from earlier loads. | Use the values the table was written with. |
 | `Unknown values in operation column` | The change feed uses codes loadx does not know. | Describe them with `CDCOperations`. |
-| `Source and target columns differ` | `SCD1Loader`, `OverwriteLoader` or `CDCLoader.load_scd1()` got different columns from the table's. | Make the column names match. The order does not matter. For new source columns, pass `add_new_columns=True`. |
+| `Source and target columns differ` | `SCD1Loader`, `OverwriteLoader`, `AppendLoader` or `CDCLoader.load_scd1()` got different columns from the table's. | Make the column names match. The order does not matter. For new source columns, pass `add_new_columns=True`. |
 | `Source has rows that do not match replace_where` | Some source rows are outside the slice being replaced. | Filter the source with the same condition. |
 
 ## Spark and tables

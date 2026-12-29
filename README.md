@@ -52,6 +52,7 @@ The first load creates the table. The second closes the old version and adds the
 | Keep every version of a row | [`SCD2Loader`](https://kamathramu87.github.io/loadx/load/scd2/) |
 | Keep only the latest values | [`SCD1Loader`](https://kamathramu87.github.io/loadx/load/scd1/) |
 | Replace a table or a slice of it | [`OverwriteLoader`](https://kamathramu87.github.io/loadx/load/overwrite/) |
+| Add rows and keep the existing ones | [`AppendLoader`](https://kamathramu87.github.io/loadx/load/append/) |
 | Apply insert, update and delete records | [`CDCLoader`](https://kamathramu87.github.io/loadx/load/cdc/) |
 | Declare a table on a function | [`@loadx.table`](https://kamathramu87.github.io/loadx/load/declare/) |
 | Run the SCD2 load without Python | [`generate_scd2_sql()`](https://kamathramu87.github.io/loadx/guides/generate-sql/) |

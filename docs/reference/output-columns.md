@@ -17,4 +17,4 @@ A version is valid from `valid_from` up to, but not including, `valid_until`.
 
 To use other names, see [rename the added columns](../load/scd2.md#rename-the-added-columns).
 
-SCD1 and overwrite loads add no columns.
+SCD1, overwrite and append loads add no columns.

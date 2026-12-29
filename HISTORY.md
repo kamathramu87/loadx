@@ -4,9 +4,10 @@ Changelog
 Unreleased
 ----------
 
+- Add `AppendLoader`, which adds rows to a Delta table and keeps the existing ones.
 - Add the `@loadx.table` decorator, which declares a table's name, primary key and write
-  strategy (`scd1`, `scd2`, `overwrite`, `cdc_scd1` or `cdc_scd2`) on the function that
-  returns its rows. The loader classes are unchanged.
+  strategy (`scd1`, `scd2`, `overwrite`, `append`, `cdc_scd1` or `cdc_scd2`) on the function
+  that returns its rows. The loader classes are unchanged.
 
 0.2.0 (2026-12-29)
 ------------------

@@ -38,7 +38,7 @@ make docs-test
 
 ## Architecture
 
-This is a **PySpark library** for loading dimension tables. `SCD1Loader.load()` upserts without history (the newest row per key when `date_column` is set) and `OverwriteLoader.load()` replaces a table or a slice of it. `CDCLoader.load_scd1()` and `load_scd2()` apply insert, update and delete records from a change feed. All of these only write to Delta tables. The rest of this file covers the main strategy, Slowly Changing Dimension Type 2 (SCD2), which tracks historical changes to dimensional data using valid_from/valid_until date ranges, hash-based change detection, and active/delete flags.
+This is a **PySpark library** for loading dimension tables. `SCD1Loader.load()` upserts without history (the newest row per key when `date_column` is set) and `OverwriteLoader.load()` replaces a table or a slice of it. `AppendLoader.load()` only adds rows, so repeating a load repeats its rows. `CDCLoader.load_scd1()` and `load_scd2()` apply insert, update and delete records from a change feed. All of these only write to Delta tables. The rest of this file covers the main strategy, Slowly Changing Dimension Type 2 (SCD2), which tracks historical changes to dimensional data using valid_from/valid_until date ranges, hash-based change detection, and active/delete flags.
 
 SCD2 has two public entry points on `SCD2Loader`:
 
@@ -65,6 +65,8 @@ loadx/
 │   └── transforms.py        # Source and target validation
 ├── overwrite/               # Overwrite strategy
 │   └── loader.py            # Public API: OverwriteLoader (whole table or replace_where)
+├── append/                  # Append strategy
+│   └── loader.py            # Public API: AppendLoader
 ├── cdc/                     # Change feed strategy
 │   ├── loader.py            # Public API: CDCLoader.load_scd1() and load_scd2()
 │   ├── config.py            # CDCOperations (operation codes), CDCFeed (column roles)
