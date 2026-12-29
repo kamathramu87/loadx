@@ -1,5 +1,67 @@
 # How to develop on this project
 
+## Running the integration tests on your own workspace
+
+The Databricks Asset Bundle in `databricks.yml` builds this checkout into a wheel and
+deploys the `loadx-integration` job (bundle key `scd2_integration`). Its serverless
+notebook installs that wheel with `--no-deps` (Databricks supplies Spark), restarts
+Python, and tests every loader against real Delta tables: SCD2, SCD1, overwrite,
+generated SQL and CDC. It does not invoke pytest or import the source checkout. All
+scenarios run even if one fails, and any failure then fails the job.
+
+The notebook header selects serverless environment version 5, because version 1 has
+Python 3.10 and loadx needs 3.11.
+
+With a current Databricks CLI, `uv`, and workspace authentication configured:
+
+```bash
+databricks bundle validate -t dev
+databricks bundle deploy -t dev
+databricks bundle run -t dev scd2_integration
+```
+
+The `dev` target uses the Azure workspace configured in `databricks.yml` and
+`lakehouse_dev.bronze`. Override the scratch schema at deployment:
+
+```bash
+databricks bundle deploy -t dev --var test_schema=catalog.scratch_schema
+databricks bundle run -t dev scd2_integration
+```
+
+To also test the generated SQL in a SQL warehouse, add `--var sql_warehouse=<warehouse ID>`
+when deploying. The `dev` target skips those scenarios by default.
+
+The `free` target runs the same job on a Databricks Free Edition workspace, from the
+`Databricks integration` GitHub workflow. See
+[the setup below](#running-the-integration-tests-on-databricks-free-edition).
+
+Deployment builds a fresh wheel in `dist/bundle/` and synchronizes it with the
+notebook. Library dependencies are intentionally not reinstalled in Databricks,
+and source files in `loadx/` are excluded from workspace sync to ensure the tests
+exercise the installed package. The notebook's `wheel_dir`, `test_schema`
+and `sql_warehouse` parameters are populated by the bundle job.
+
+Each scenario creates uniquely named `loadx_test_<uuid>` tables and drops only those
+tables in cleanup. The checks cover:
+
+- SCD2: creation, version updates, composite keys, replay, deletion and reappearance,
+  incremental feeds, custom metadata, null open-end dates and pre-created targets.
+- SCD1: updates, inserts, null values, replay, keys absent from the source, and several
+  snapshots in one load.
+- Overwrite: the whole table and a `replace_where` slice.
+- Generated SQL: the same rows as `load()` after each of four snapshots, and the preview.
+  The script runs on the job's serverless compute and, if `sql_warehouse` is set, in a
+  SQL warehouse too.
+- CDC: with and without history, late and repeated changes, custom operation codes, and
+  records read from a real Delta change data feed.
+- Invalid input, which must leave the table unchanged.
+
+The notebook displays a results table. An interrupted job may leave
+some of its test tables for manual cleanup.
+
+The test schema must already exist and its backing storage must permit table
+creation and writes. The job does not create schemas or change storage permissions.
+
 ## Running the integration tests on Databricks Free Edition
 
 The `Databricks integration` workflow deploys the bundle's `free` target to a
