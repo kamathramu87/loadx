@@ -51,7 +51,9 @@ Unreleased
 - Clear the previous latest flag when a deleted key reappears, preserving its
   historical attributes and dates. This mode requires the full target history
   and its SCD2 output columns.
+- Support PySpark 4, tested on 4.3, as well as 3.5. A new environment now gets PySpark 4
+  unless you limit it, for example with `pip install loadx "pyspark<4"`. On Databricks,
+  install with `%pip install --no-deps loadx` to keep the Spark that Databricks provides.
 - Require Python 3.11 or later. Python 3.9 and 3.10 are no longer supported.
 - Run CI checks for every pull request and main-branch push, with tests in parallel.
-- Align development and published dependencies on PySpark 3.5.x, and use the
-  same Black version locally and in pre-commit. Remove unused overlapping tools.
+- Use the same Black version locally and in pre-commit. Remove unused overlapping tools.

@@ -1,6 +1,10 @@
 version = 1
 revision = 3
 requires-python = ">=3.11, <4"
+conflicts = [[
+    { package = "loadx", group = "spark3" },
+    { package = "loadx", group = "spark4" },
+]]
 
 [[package]]
 name = "babel"
@@ -167,7 +171,7 @@ name = "click"
 version = "8.1.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32'" },
+    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'group-5-loadx-spark3' and extra == 'group-5-loadx-spark4')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/b9/2e/0090cbf739cee7d23781ad4b89a9894a41538e4fcf4c31dcdd705b78eb8b/click-8.1.8.tar.gz", hash = "sha256:ed53c9d8990d83c2a27deae68e4ee337473f6330c040a31d4225c9574d16096a", size = 226593, upload-time = "2024-12-21T18:38:44.339Z" }
 wheels = [
@@ -233,7 +237,7 @@ wheels = [
 
 [package.optional-dependencies]
 toml = [
-    { name = "tomli", marker = "python_full_version <= '3.11'" },
+    { name = "tomli", marker = "python_full_version <= '3.11' or (extra == 'group-5-loadx-spark3' and extra == 'group-5-loadx-spark4')" },
 ]
 
 [[package]]
@@ -242,11 +246,24 @@ version = "3.3.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "importlib-metadata" },
-    { name = "pyspark" },
+    { name = "pyspark", version = "3.5.6", source = { registry = "https://pypi.org/simple" } },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9d/57/70d23ed0971ad52d64d90b619de03b0a6387ca43ffbde472917078044a60/delta_spark-3.3.3.tar.gz", hash = "sha256:bd2cb2912066f5f59029f3cbd02841dd6bfbd3c350aa2033583f7de1627e83e2", size = 23045, upload-time = "2026-08-12T06:38:11.044Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/cf/3e/943b539ab84299eb182d022ce4ab78b11052ec80c4d4507063e726c5752e/delta_spark-3.3.3-py3-none-any.whl", hash = "sha256:f44ee1f46e16003276e54743aa9e3f19b7375dd3be9d126be0793485c29b1cee", size = 22022, upload-time = "2026-08-12T06:38:09.928Z" },
+]
+
+[[package]]
+name = "delta-spark"
+version = "4.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "importlib-metadata" },
+    { name = "pyspark", version = "4.3.0", source = { registry = "https://pypi.org/simple" } },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c6/7f/eefefec7e1aeee4601add0935cae1539b8d7aef60c7e9873a7a661e06730/delta_spark-4.5.0.tar.gz", hash = "sha256:39af4774fc737a2fb9a295d5b6b83494631deaf42d4fdffc1370bfa0080b984e", size = 46830, upload-time = "2026-12-12T02:02:44.376Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/49/03/49f45bfaf7df511a662d1edb8209773032257b34a09a370b667d15b7b36e/delta_spark-4.5.0-py3-none-any.whl", hash = "sha256:0c667f9ef4bf2952d687b6fa7a9f6ab8d6e103e3adb67361500a5081237bd021", size = 54969, upload-time = "2026-12-12T02:02:43.2Z" },
 ]
 
 [[package]]
@@ -255,7 +272,7 @@ version = "0.23.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
-    { name = "colorama", marker = "sys_platform == 'win32'" },
+    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'group-5-loadx-spark3' and extra == 'group-5-loadx-spark4')" },
     { name = "packaging" },
     { name = "requirements-parser" },
 ]
@@ -375,14 +392,14 @@ name = "loadx"
 version = "0.1.1"
 source = { editable = "." }
 dependencies = [
-    { name = "pyspark" },
+    { name = "pyspark", version = "3.5.6", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-5-loadx-spark3'" },
+    { name = "pyspark", version = "4.3.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-5-loadx-spark4' or extra != 'group-5-loadx-spark3'" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "black" },
     { name = "chispa" },
-    { name = "delta-spark" },
     { name = "deptry" },
     { name = "filelock" },
     { name = "mypy" },
@@ -396,15 +413,22 @@ docs = [
     { name = "mkdocs-material" },
     { name = "mkdocstrings", extra = ["python"] },
 ]
+spark3 = [
+    { name = "delta-spark", version = "3.3.3", source = { registry = "https://pypi.org/simple" } },
+    { name = "pyspark", version = "3.5.6", source = { registry = "https://pypi.org/simple" } },
+]
+spark4 = [
+    { name = "delta-spark", version = "4.5.0", source = { registry = "https://pypi.org/simple" } },
+    { name = "pyspark", version = "4.3.0", source = { registry = "https://pypi.org/simple" } },
+]
 
 [package.metadata]
-requires-dist = [{ name = "pyspark", specifier = ">=3.5.6,<4" }]
+requires-dist = [{ name = "pyspark", specifier = ">=3.5.6,<5" }]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "black", specifier = "==23.9.1" },
     { name = "chispa", specifier = ">=0.9.2,<0.10" },
-    { name = "delta-spark", specifier = ">=3.3,<4" },
     { name = "deptry", specifier = "==0.23.0" },
     { name = "filelock", specifier = ">=3.12,<4" },
     { name = "mypy", specifier = ">=1.5.0,<2" },
@@ -417,6 +441,14 @@ docs = [
     { name = "mkdocs", specifier = ">=1.6.1" },
     { name = "mkdocs-material", specifier = ">=9.7.6" },
     { name = "mkdocstrings", extras = ["python"], specifier = ">=0.30.1" },
+]
+spark3 = [
+    { name = "delta-spark", specifier = ">=3.3,<4" },
+    { name = "pyspark", specifier = "<4" },
+]
+spark4 = [
+    { name = "delta-spark", specifier = ">=4.5,<5" },
+    { name = "pyspark", specifier = ">=4" },
 ]
 
 [[package]]
@@ -517,7 +549,7 @@ version = "1.6.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
-    { name = "colorama", marker = "sys_platform == 'win32'" },
+    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'group-5-loadx-spark3' and extra == 'group-5-loadx-spark4')" },
     { name = "ghp-import" },
     { name = "jinja2" },
     { name = "markdown" },
@@ -777,16 +809,25 @@ name = "pyspark"
 version = "3.5.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "py4j" },
+    { name = "py4j", marker = "extra == 'group-5-loadx-spark3'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/2e/62/36e50d38e5fe158e97cddec983b44f9417b1e205b02320e3c463b5f802fa/pyspark-3.5.6.tar.gz", hash = "sha256:f8b1c4360e41ab398c64904fae08740503bcb6bd389457d659fa6d9f2952cc48", size = 317359167, upload-time = "2025-05-27T08:24:20.82Z" }
+
+[[package]]
+name = "pyspark"
+version = "4.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "py4j" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/46/b2/4e28aaffe28db4745ac5df3ee9115719c1b5da5cce4106bee99c82d1eb2c/pyspark-4.3.0.tar.gz", hash = "sha256:e8c517948eff7088a7aa07449aa8eafa4a15a8d50319de2525a6fd26622476c6", size = 455910862, upload-time = "2026-10-30T15:30:57.079Z" }
 
 [[package]]
 name = "pytest"
 version = "7.4.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32'" },
+    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'group-5-loadx-spark3' and extra == 'group-5-loadx-spark4')" },
     { name = "iniconfig" },
     { name = "packaging" },
     { name = "pluggy" },

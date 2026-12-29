@@ -108,6 +108,7 @@ celerybeat.pid
 # Environments
 .env
 .venv
+.venv-spark4
 env/
 venv/
 ENV/
