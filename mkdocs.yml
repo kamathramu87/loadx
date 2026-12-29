@@ -82,6 +82,7 @@ nav:
       - Keep history (SCD2): load/scd2.md
       - Update in place (SCD1): load/scd1.md
       - Overwrite: load/overwrite.md
+      - Append: load/append.md
       - Change feed (CDC): load/cdc.md
       - Declare a table: load/declare.md
   - Guides:
@@ -101,5 +102,6 @@ nav:
           - SQL generation: api/scd2/sql.md
           - SCD1Loader: api/scd1/loader.md
           - OverwriteLoader: api/overwrite/loader.md
+          - AppendLoader: api/append/loader.md
           - CDCLoader: api/cdc/loader.md
           - loadx.table: api/declarative.md

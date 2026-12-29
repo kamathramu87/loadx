@@ -45,6 +45,10 @@ changed:
 
     Replace a whole table, or one slice of it.
 
+-   **[Append](load/append.md)**
+
+    Add new rows, such as events, to the existing ones.
+
 -   **[Apply a change feed (CDC)](load/cdc.md)**
 
     Insert, update and delete records, with or without history.
@@ -56,7 +60,8 @@ Not sure? See [choose a strategy](load/index.md).
 ## What you get
 
 - **One call per load.** The first call creates the table and later calls merge into it.
-- **Safe to repeat.** Loading the same snapshot twice changes nothing.
+- **Safe to repeat.** Loading the same snapshot twice changes nothing. Only
+  [append](load/append.md) adds the rows again.
 - **Bad data stops early.** Null keys, conflicting rows and late snapshots raise an error
   before any row is written.
 - **No Python needed to run it.** loadx can [write the SCD2 load as SQL](guides/generate-sql.md).

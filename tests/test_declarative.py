@@ -105,7 +105,7 @@ def test_calling_the_function_writes_nothing(spark, table):
 @pytest.mark.parametrize(
     ("declaration", "message"),
     [
-        ({"write_strategy": "append"}, "Valid strategies are .*'scd1'"),
+        ({"write_strategy": "merge"}, "Valid strategies are .*'scd1'"),
         ({"write_strategy": "scd1", "ignore_columns": ["x"]}, "ignore_columns"),
         ({"write_strategy": "scd2", "business_keys": "id"}, "business_keys"),
         ({"write_strategy": "scd2", "target_table": "t"}, "target_table"),

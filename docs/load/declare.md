@@ -33,12 +33,13 @@ Nothing is written until you call `dim_employee.load()`, which returns the compl
 | `"scd2"` | Keeps every version | [`SCD2Loader.load()`](scd2.md) |
 | `"scd1"` | Updates rows in place | [`SCD1Loader.load()`](scd1.md) |
 | `"overwrite"` | Replaces the table or a slice of it | [`OverwriteLoader.load()`](overwrite.md) |
+| `"append"` | Adds rows and keeps the existing ones | [`AppendLoader.load()`](append.md) |
 | `"cdc_scd1"` | Applies a change feed, latest values only | [`CDCLoader.load_scd1()`](cdc.md) |
 | `"cdc_scd2"` | Applies a change feed with history | [`CDCLoader.load_scd2()`](cdc.md) |
 
 `primary_key` is one column or a list, and is called `business_keys` in the loaders.
-`"overwrite"` does not use a key, so it rejects one. The two change feed strategies need
-`sequence_columns`.
+`"overwrite"` and `"append"` do not use a key, so they reject one. The two change feed
+strategies need `sequence_columns`.
 
 ## Add options
 
@@ -69,6 +70,6 @@ The decorator and `primary_key` work in a similar way. These parts differ:
 
 - `write_strategy` is a single word instead of a `write_disposition`.
 - The function must `return` one DataFrame instead of using `yield`.
-- There is no pipeline to run and no append strategy.
+- There is no pipeline to run.
 
 Signatures and types are in the [API reference](../api/declarative.md).
