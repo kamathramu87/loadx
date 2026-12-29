@@ -8,6 +8,9 @@ variables:
   test_schema:
     description: Existing writable catalog.schema for disposable integration tables
     default: lakehouse_dev.bronze
+  sql_warehouse:
+    description: SQL warehouse ID that also tests the generated SQL, "any" for the first usable one, or empty to skip
+    default: ""
 
 artifacts:
   loadx:
@@ -46,3 +49,5 @@ targets:
       root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
     variables:
       test_schema: workspace.default
+      # Free Edition has a single warehouse.
+      sql_warehouse: any

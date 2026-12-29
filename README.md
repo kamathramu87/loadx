@@ -211,6 +211,9 @@ databricks bundle deploy -t dev --var test_schema=catalog.scratch_schema
 databricks bundle run -t dev scd2_integration
 ```
 
+To also test the generated SQL in a SQL warehouse, add `--var sql_warehouse=<warehouse ID>`
+when deploying. The `dev` target skips those scenarios by default.
+
 The `free` target runs the same job on a Databricks Free Edition workspace, from the
 `Databricks integration` GitHub workflow. See
 [CONTRIBUTING.md](CONTRIBUTING.md#running-the-integration-tests-on-databricks-free-edition)
@@ -219,8 +222,8 @@ for the setup.
 Deployment builds a fresh wheel in `dist/bundle/` and synchronizes it with the
 notebook. Library dependencies are intentionally not reinstalled in Databricks,
 and source files in `loadx/` are excluded from workspace sync to ensure the tests
-exercise the installed package. The notebook's `wheel_dir` and `test_schema`
-parameters are populated by the bundle job.
+exercise the installed package. The notebook's `wheel_dir`, `test_schema`
+and `sql_warehouse` parameters are populated by the bundle job.
 
 Each scenario creates uniquely named `loadx_test_<uuid>` tables and drops only those
 tables in cleanup. The checks cover:
@@ -231,7 +234,8 @@ tables in cleanup. The checks cover:
   snapshots in one load.
 - Overwrite: the whole table and a `replace_where` slice.
 - Generated SQL: the same rows as `load()` after each of four snapshots, and the preview.
-  The script runs on the job's serverless compute, not in a SQL warehouse.
+  The script runs on the job's serverless compute and, if `sql_warehouse` is set, in a
+  SQL warehouse too.
 - CDC: with and without history, late and repeated changes, custom operation codes, and
   records read from a real Delta change data feed.
 - Invalid input, which must leave the table unchanged.

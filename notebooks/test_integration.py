@@ -27,6 +27,7 @@ if sys.version_info < (3, 11):  # noqa: UP036 -- this guards against an old envi
 notebook_utils = globals()["dbutils"]
 notebook_utils.widgets.text("wheel_dir", "")
 notebook_utils.widgets.text("test_schema", "")
+notebook_utils.widgets.text("sql_warehouse", "")
 wheel_dir = notebook_utils.widgets.get("wheel_dir")
 if not wheel_dir:
     raise ValueError("Set wheel_dir to the bundle's deployed wheel directory")
@@ -50,13 +51,14 @@ globals()["dbutils"].library.restartPython()
 # COMMAND ----------
 
 import logging
+import time
 
 # A plain import: Databricks forgets the __future__ import when Python restarts, so
 # annotations are evaluated in the cells below.
 from collections.abc import Callable  # noqa: TCH003
 from contextlib import contextmanager
 from datetime import datetime
-from functools import partial
+from functools import cache, partial
 from importlib.metadata import version
 from uuid import uuid4
 
@@ -78,6 +80,7 @@ spark = globals()["spark"]
 test_schema = globals()["dbutils"].widgets.get("test_schema")
 if not test_schema:
     raise ValueError("Set test_schema to an existing writable catalog.schema")
+sql_warehouse = globals()["dbutils"].widgets.get("sql_warehouse")
 logger.info("Testing installed loadx %s", version("loadx"))
 
 
@@ -325,8 +328,55 @@ def test_overwrite(new_table):
 # COMMAND ----------
 
 
-def test_generated_sql(new_table, incremental):
-    """The script must write the same rows as load(), which runs beside it."""
+def run_in_notebook(statement):
+    """Run one SQL statement on the job's own compute and return its row count."""
+    return len(spark.sql(statement).collect())
+
+
+@cache
+def warehouse_client():
+    """A Databricks client, signed in as the job, and the ID of the warehouse to use."""
+    from databricks.sdk import WorkspaceClient
+
+    client = WorkspaceClient()
+    if sql_warehouse != "any":
+        return client, sql_warehouse
+    # Lists only the warehouses that the job's identity may use.
+    warehouse = next(iter(client.warehouses.list()), None)
+    if warehouse is None:
+        raise RuntimeError(
+            "No SQL warehouse is available. Give the job's identity the "
+            "'Can use' permission on one."
+        )
+    return client, warehouse.id
+
+
+def run_in_warehouse(statement, timeout_seconds=600):
+    """Run one SQL statement in a SQL warehouse and return its row count."""
+    from databricks.sdk.service.sql import StatementState
+
+    client, warehouse_id = warehouse_client()
+    api = client.statement_execution
+    deadline = time.monotonic() + timeout_seconds
+    # The call returns after 50 seconds at most, and the statement then keeps running.
+    response = api.execute_statement(statement, warehouse_id, wait_timeout="50s")
+    while response.status.state in (StatementState.PENDING, StatementState.RUNNING):
+        if time.monotonic() > deadline:
+            api.cancel_execution(response.statement_id)
+            raise TimeoutError(f"SQL warehouse took over {timeout_seconds} seconds")
+        time.sleep(5)
+        response = api.get_statement(response.statement_id)
+    if response.status.state != StatementState.SUCCEEDED:
+        error = response.status.error
+        raise RuntimeError(error.message if error else str(response.status.state))
+    return (response.manifest and response.manifest.total_row_count) or 0
+
+
+def test_generated_sql(new_table, incremental, execute):
+    """The script must write the same rows as load(), which runs beside it.
+
+    `execute` runs one SQL statement and returns its row count.
+    """
     source, expected, actual = new_table(), new_table(), new_table()
     options = {
         "business_keys": "id",
@@ -344,7 +394,7 @@ def test_generated_sql(new_table, incremental):
 
     def run(sql):
         for statement in sql.statements:
-            spark.sql(statement).collect()
+            execute(statement)
 
     def stored(table):
         return spark.table(quote_table(table)).drop("insert_date")
@@ -358,8 +408,8 @@ def test_generated_sql(new_table, incremental):
     ]
     for day, rows in enumerate(days, start=1):
         batch, sql = script(day, rows)
-        spark.sql(sql.create_table).collect()
-        previewed = len(spark.sql(sql.preview).collect())
+        execute(sql.create_table)
+        previewed = execute(sql.preview)
         require((previewed == 0) == (day == 4), f"Day {day} previewed {previewed} rows")
         run(sql)
         SCD2Loader(spark).load(batch, expected, **options)
@@ -521,10 +571,16 @@ scenarios[
 scenarios["SCD1"] = test_scd1
 scenarios["SCD1 snapshots"] = test_scd1_snapshots
 scenarios["Overwrite: whole table and slice"] = test_overwrite
-for incremental in (False, True):
-    scenarios[f"Generated SQL matches load(): incremental={incremental}"] = partial(
-        test_generated_sql, incremental=incremental
-    )
+sql_engines = {"notebook": run_in_notebook}
+if sql_warehouse:
+    sql_engines["SQL warehouse"] = run_in_warehouse
+else:
+    logger.info("Skipping the SQL warehouse scenarios: sql_warehouse is not set")
+for engine, execute in sql_engines.items():
+    for incremental in (False, True):
+        scenarios[
+            f"Generated SQL in {engine} matches load(): incremental={incremental}"
+        ] = partial(test_generated_sql, incremental=incremental, execute=execute)
 scenarios["CDC without history"] = test_cdc_scd1
 scenarios["CDC with history, after a snapshot"] = test_cdc_scd2
 scenarios["CDC from Delta change data feed"] = test_cdc_from_delta_change_data_feed
