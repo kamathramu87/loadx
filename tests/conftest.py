@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import time
 from datetime import datetime
 from uuid import uuid4
@@ -33,9 +34,15 @@ def start(builder):
 def spark(tmp_path_factory, worker_id):
     # Delta settings are static, so this must be the first session created: autouse
     # keeps tests that call SCD2Loader() directly from creating a plain one.
+    # Set for the tests that also run on Spark Connect, as in `make test-connect`.
+    remote = os.environ.get("LOADX_TEST_REMOTE")
     builder = (
-        SparkSession.builder.master("local[1]")
-        .config("spark.port.maxRetries", "1000")
+        SparkSession.builder.remote(remote)
+        if remote
+        else SparkSession.builder.master("local[1]")
+    )
+    builder = (
+        builder.config("spark.port.maxRetries", "1000")
         .config("spark.sql.shuffle.partitions", "1")
         .config("spark.ui.enabled", "false")
         .config("spark.databricks.delta.snapshotPartitions", "1")

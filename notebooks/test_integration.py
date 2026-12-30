@@ -62,6 +62,8 @@ from functools import cache, partial
 from importlib.metadata import version
 from uuid import uuid4
 
+from pyspark.sql import functions as F  # noqa: N812 -- the usual name
+
 from loadx import (
     AppendLoader,
     CDCLoader,
@@ -460,6 +462,46 @@ def test_declared_table(new_table):
     require_rows(result, expected, "Second load")
 
 
+def test_pipeline_as_sql(new_table, execute):
+    """The script of SQL and DataFrame steps must write the same table as load()."""
+    orders = new_table()
+    spark.sql(
+        f"CREATE TABLE {quote_table(orders)} AS SELECT * FROM VALUES "  # noqa: S608 -- test data
+        "(1, ' Ann ', 900.5, DATE '2024-01-01'), (1, ' Ann ', 200, DATE '2024-01-02'), "
+        "(2, 'Bob', 50, DATE '2024-01-01') AS t(id, name, amount, day)"
+    ).collect()
+
+    def spent(day):
+        return spark.sql(
+            "SELECT id, name, sum(amount) AS spent, "  # noqa: S608 -- test data
+            f"DATE '2024-01-{day:02d}' AS snapshot_date FROM {quote_table(orders)} "
+            f"WHERE day <= DATE '2024-01-{day:02d}' GROUP BY id, name"
+        )
+
+    def clean(rows):
+        return rows.withColumn("name", F.trim("name"))
+
+    def add_tier(rows, gold_from):
+        is_gold = F.col("spent") >= gold_from
+        return rows.withColumn("tier", F.when(is_gold, "gold").otherwise("standard"))
+
+    def declare():
+        @loadx_table(name=new_table(), primary_key="id", write_strategy="scd2")
+        def customers(day):
+            return spent(day).transform(clean).transform(add_tier, gold_from=1000)
+
+        return customers
+
+    expected, actual = declare(), declare()
+    for day in (1, 2):
+        table = expected.load(day).table
+        for statement in actual.generate_sql(day).statements:
+            execute(statement)
+        wanted = [tuple(row) for row in table.drop("insert_date").collect()]
+        result = spark.table(quote_table(actual.name)).drop("insert_date")
+        require_rows(result, wanted, f"Day {day}")
+
+
 # COMMAND ----------
 
 
@@ -761,6 +803,9 @@ if sql_warehouse:
 else:
     logger.info("Skipping the SQL warehouse scenarios: sql_warehouse is not set")
 for engine, execute in sql_engines.items():
+    scenarios[f"Whole pipeline as SQL in {engine}"] = partial(
+        test_pipeline_as_sql, execute=execute
+    )
     for incremental in (False, True):
         scenarios[
             f"Generated SQL in {engine} matches load(): incremental={incremental}"

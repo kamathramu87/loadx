@@ -33,6 +33,11 @@ test-spark4: ## Test the code with PySpark 4, in an environment of its own.
 	@echo "🚀 Testing code on PySpark 4: Running pytest"
 	@UV_PROJECT_ENVIRONMENT=.venv-spark4 uv run --no-group spark3 --group spark4 pytest -n auto --maxprocesses 4 --dist worksteal $(PYTEST_ARGS)
 
+.PHONY: test-connect
+test-connect: ## Test generated SQL on a local Spark Connect server, as used by Databricks serverless.
+	@echo "🚀 Testing code on Spark Connect: Running pytest"
+	@SPARK_TESTING=1 LOADX_TEST_REMOTE="local[1]" UV_PROJECT_ENVIRONMENT=.venv-spark4 uv run --no-group spark3 --group spark4 --with "pyspark[connect]>=4" --with "pandas<3" pytest -n auto --maxprocesses 4 --dist worksteal tests/test_pipeline_sql.py tests/test_generate_sql.py
+
 .PHONY: build
 build: clean-build ## Build wheel and sdist files using uv.
 	@echo "🚀 Creating wheel and sdist files"

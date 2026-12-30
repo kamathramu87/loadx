@@ -87,6 +87,13 @@ def temporary_view(spark):
     return spark.sql("WITH big AS (SELECT * FROM totals) SELECT * FROM big -- :day")
 
 
+def temporary_view_as_table(spark):
+    spent(spark).withColumn("more", f.col("spent") + 1).createOrReplaceTempView(
+        "totals"
+    )
+    return spark.table("totals").select("totals.id", "more")
+
+
 def parameters(spark):
     return spark.sql(
         """SELECT :text AS a, ':text' AS b, :number AS c, :moment AS d, :price AS e,
@@ -128,8 +135,9 @@ def self_join(spark):
 
 def join_on_columns_of_frames(spark):
     a, b = people(spark), orders(spark)
-    kept = a.join(b, (a.id == b.id) & b.amount.isNotNull(), "right")
-    return kept.select(a.id, b.id.alias("b_id"), a["the-city"], b.day).filter(b.id > 0)
+    joined = a.join(b, (a.id == b.id) & b.amount.isNotNull(), "right")
+    kept = joined.filter(b.id > 0).orderBy(b.id)
+    return kept.select(a.id, b.id.alias("b_id"), a["the-city"], b.day)
 
 
 def semi_and_anti_joins(spark):
@@ -322,7 +330,62 @@ def outdated_arguments(spark):
     return rows.join(other, f.col("id") == f.col("other_id"))
 
 
+def text_after_a_join(spark):
+    """Text in expr() names columns that both sides have."""
+    left, right = people(spark).alias("l"), orders(spark).alias("r")
+    joined = left.join(right, f.expr("l.id = r.id AND r.amount > 0"), "left")
+    kept = joined.filter("r.id > 0 OR l.name = 'l.id'")
+    return kept.selectExpr("r.id AS `Key`", "l.id + 1 AS next", "upper(name)", "day")
+
+
+def joins_on_names(spark):
+    a, b = people(spark), orders(spark).withColumnRenamed("day", "name")
+    parts = [a.join(b, ["id"], how).drop(b["name"]) for how in ("right", "outer")]
+    return parts[0].unionByName(parts[1]).select("ID", "amount", "the-city")
+
+
+def stars(spark):
+    a, b = people(spark).alias("a"), orders(spark).alias("b")
+    joined = a.join(b, f.col("a.id") == f.col("b.id"))
+    return joined.select("a.*", f.col("b.amount")).select("*", f.lit(1).alias("one"))
+
+
+def cleaned(spark):
+    rows = orders(spark).withColumn("ratio", f.expr("CAST('NaN' AS DOUBLE)"))
+    filled = rows.fillna(0).fillna({"amount": 1, "id": "7"}).dropna(subset=["day"])
+    more = rows.na.drop(thresh=4, subset=["id", "amount", "day", "ratio"])
+    return filled.unionByName(more).toDF("a", "b", "c", "d", "e").drop("d", "nothing")
+
+
+def missing_columns(spark):
+    ids = people(spark).select("id", "name")
+    totals = spent(spark).withColumnRenamed("id", "ID")
+    return ids.unionByName(totals, allowMissingColumns=True)
+
+
+def replaced_columns(spark):
+    rows = people(spark).withColumns(
+        {"ID": f.col("id") * 10, "name": f.concat("name", f.col("id").cast("string"))}
+    )
+    return rows.withColumn("n", f.expr("try_cast(name AS INT)")).filter(
+        ~f.col("n").isNull() | (rows.ID > 10)
+    )
+
+
+def used_twice(spark):
+    rows = people(spark).transform(clean)
+    kept = rows.filter("id > 1").select("*")
+    return rows.join(kept.select("id"), "id", "left_anti").union(kept)
+
+
 PIPELINES = [
+    text_after_a_join,
+    joins_on_names,
+    stars,
+    cleaned,
+    missing_columns,
+    replaced_columns,
+    used_twice,
     swapped_names,
     nested_casts,
     ignored_nulls,
@@ -338,6 +401,7 @@ PIPELINES = [
     sql_then_dataframe_steps,
     dataframe_steps_into_sql,
     temporary_view,
+    temporary_view_as_table,
     parameters,
     positional_parameters,
     windows,
@@ -372,10 +436,12 @@ def test_query_gives_the_same_rows(spark, pipeline):
     with record(spark) as recording:
         rows = pipeline(spark)
     query = to_query(rows, recording)
+    schema, expected = rows.schema, rows.collect()
+    # Spark Connect reads a view when it is used, so it is dropped after that.
     spark.catalog.dropTempView("totals")
     actual = spark.sql(query)
-    assert actual.schema.simpleString() == rows.schema.simpleString()
-    assert sorted(map(repr, actual.collect())) == sorted(map(repr, rows.collect()))
+    assert actual.schema.simpleString() == schema.simpleString()
+    assert sorted(map(repr, actual.collect())) == sorted(map(repr, expected))
 
 
 def test_steps_keep_their_names_and_text(spark):
@@ -462,17 +528,54 @@ def changed_settings(spark):
         spark.conf.set("spark.sql.session.timeZone", zone)
 
 
+def replaced_view(spark):
+    spark.sql("SELECT 1 AS id").createOrReplaceTempView("totals")
+    rows = spark.sql("SELECT * FROM totals")
+    spark.sql("SELECT 2 AS id").createOrReplaceTempView("totals")
+    return rows
+
+
 def repeated_columns(spark):
     return people(spark).select("id", "id")
+
+
+ONLY_CLASSIC_REJECTS = (
+    lambda_function,
+    options_left_out,
+    changed_schema,
+    changed_settings,
+)
+
+
+def is_connect(spark):
+    return not hasattr(spark, "_jsparkSession")
+
+
+def test_replaced_view(spark):
+    """Classic Spark reads the first view here, and Spark Connect the last one."""
+    if not is_connect(spark):
+        test_query_gives_the_same_rows(spark, replaced_view)
+        return
+    with record(spark) as recording:
+        rows = replaced_view(spark)
+    with pytest.raises(ConfigurationError, match="created twice"):
+        to_query(rows, recording)
+
+
+@pytest.mark.parametrize("pipeline", [lambda_function, options_left_out])
+def test_connect_keeps_lambdas_and_options(spark, pipeline):
+    if not is_connect(spark):
+        pytest.skip("Classic Spark leaves these out of its SQL")
+    test_query_gives_the_same_rows(spark, pipeline)
 
 
 @pytest.mark.parametrize(
     ("pipeline", "message"),
     [
-        (python_udf, "cannot turn the function"),
+        (python_udf, "cannot turn"),
         (random_numbers, "cannot turn the function"),
         (python_rows, "cannot turn"),
-        (older_version, "older table version"),
+        (older_version, "older table version|read with options"),
         (constant_order, "sorting by a constant"),
         (lambda_function, "cannot turn the function"),
         (view_from_elsewhere, "created outside"),
@@ -487,6 +590,8 @@ def repeated_columns(spark):
     ],
 )
 def test_steps_without_sql_are_rejected(spark, pipeline, message):
+    if is_connect(spark) and pipeline in ONLY_CLASSIC_REJECTS:
+        pytest.skip("Spark Connect keeps these steps as they were written")
     spark.range(1).createOrReplaceTempView("from_elsewhere")
     with record(spark) as recording:
         rows = pipeline(spark)

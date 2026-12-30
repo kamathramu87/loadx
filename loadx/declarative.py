@@ -141,7 +141,7 @@ class Table(Generic[P]):
         Raises:
             ConfigurationError: When a step cannot be written as SQL, such as a Python
                 UDF, when the declaration uses `add_new_columns` or
-                `max_delete_fraction`, or on Spark Connect
+                `max_delete_fraction`
             DataValidationError: When columns are missing, reserved or differ from
                 an existing table's
         """

@@ -56,6 +56,22 @@ SORTED_DUPLICATES = (
 SORTED_PARTITIONS = "sortWithinPartitions(), whose effect depends on partitions,"
 
 
+def has_values(columns: list[tuple[str, bool]], least: int) -> str:
+    """WHERE clause of dropna(), for columns and whether they can hold NaN."""
+    tests = [
+        (
+            f"({name} IS NOT NULL AND NOT isnan({name}))"
+            if can_be_nan
+            else f"{name} IS NOT NULL"
+        )
+        for name, can_be_nan in columns
+    ]
+    if least == len(tests):
+        return f"WHERE {' AND '.join(tests)}"
+    counts = " + ".join(f"CAST({test} AS INT)" for test in tests)
+    return f"WHERE {counts} >= {least}"
+
+
 def one_row_per(keys: list[str], names: list[str], source: str) -> str:
     by = ", ".join(keys)
     return f"""SELECT {", ".join(names)} FROM (
@@ -125,8 +141,15 @@ def unique_names(columns: list[tuple[int, str]]) -> list[tuple[int, str]]:
 class PlanConverter:
     """`known` returns the query for a plan that needs no conversion, or None."""
 
-    def __init__(self, spark: Any, known: Callable[[Any], Query | None]) -> None:
+    def __init__(
+        self,
+        spark: Any,
+        known: Callable[[Any], Query | None],
+        views: set[str] | None = None,
+    ) -> None:
         self.known = known
+        # Temporary views that the steps made.
+        self.views = views or set()
         self.expressions = ExpressionConverter(spark)
         self.expression = self.expressions.convert
 
@@ -179,6 +202,8 @@ class PlanConverter:
             raise unsupported("this Delta table, whose version is unknown,") from error
 
     def _view(self, node: Any) -> Query:
+        if node.isTempView() and node.desc().identifier().table().lower() in self.views:
+            return self.convert(node.child())
         if node.isTempView():
             name = node.desc().identifier().quotedString()
             raise ConfigurationError(
@@ -196,6 +221,15 @@ class PlanConverter:
 
     def _filter(self, node: Any) -> Query:
         child = self.convert(node.child())
+        if simple_name(node.condition()) == "AtLeastNNonNulls":  # From dropna()
+            columns = [
+                (
+                    self.expression(column, child.names),
+                    simple_name(column.dataType()) in ("FloatType", "DoubleType"),
+                )
+                for column in items(node.condition().children())
+            ]
+            return self._all(child, has_values(columns, node.condition().n()))
         condition = self.expression(node.condition(), child.names)
         return self._all(child, f"WHERE {condition}")
 

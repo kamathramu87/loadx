@@ -62,8 +62,7 @@ starts with `loadx:`. The [common problems](../reference/common-problems.md) are
 ## Steps that cannot become SQL
 
 `generate_sql()` raises an error instead of guessing. Write such a step with `spark.sql()`, or save its
-result as a table and read that. It also checks that Spark reads each converted expression as the
-original one:
+result as a table and read that:
 
 - Python UDFs, pandas functions and functions that take a `lambda`
 - Rows made in Python with `createDataFrame()`, and files read by path
@@ -73,8 +72,9 @@ original one:
 - Commands such as `INSERT`, and changes to Spark settings between steps
 - Temporary views created outside the table's function
 
-Spark Connect is not supported, which includes Databricks serverless and shared compute. Generate the
-script on a dedicated (single user) cluster. It can then run anywhere.
+It works on any compute: dedicated, shared and serverless. Shared and serverless compute use Spark
+Connect, which keeps your steps as you wrote them, so functions with a `lambda` and function options work
+there too. The finished script runs anywhere, including a SQL warehouse.
 
 ## Only the SCD2 load
 

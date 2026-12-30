@@ -40,6 +40,9 @@ jobs:
           - {python-version: "3.13", spark: "4", command: test-spark4}
         # Each machine runs a third of the tests. Keep in line with --splits below.
         part: [1, 2, 3]
+        include:
+          - target: {python-version: "3.13", spark: "connect", command: test-connect}
+            part: 1
     name: test (python ${{ matrix.target.python-version }}, spark ${{ matrix.target.spark }}, part ${{ matrix.part }})
     env:
       UV_PYTHON: ${{ matrix.target.python-version }}
