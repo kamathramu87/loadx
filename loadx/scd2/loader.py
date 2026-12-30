@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pyspark.sql.functions as f
 
+from loadx.plan import LoadPlan
 from loadx.scd2 import transforms as t
 from loadx.scd2.config import (
     COL_DELETED,
@@ -18,6 +19,7 @@ from loadx.scd2.config import (
 )
 from loadx.scd2.delta import (
     persist_changes,
+    preview_changes,
     read_last_snapshot,
     record_last_snapshot,
 )
@@ -36,7 +38,7 @@ if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
 
     from loadx.scd2.config import SCD2ColumnNames
-    from loadx.summary import LoadSummary
+    from loadx.summary import LoadSummary, RowCounts
 
 logger = logging.getLogger(__name__)
 
@@ -216,6 +218,84 @@ class SCD2Loader:
         """
         started = time.perf_counter()
         table = quote_table(target_table)
+        counts = self._plan(
+            df_src=df_src,
+            target_table=target_table,
+            business_keys=business_keys,
+            date_column=date_column,
+            ignore_columns=ignore_columns,
+            non_copy_fields=non_copy_fields,
+            open_end_date=open_end_date,
+            scd_columns=scd_columns,
+            enable_latest_record_flag=enable_latest_record_flag,
+            source_type=source_type,
+            add_new_columns=add_new_columns,
+            max_delete_fraction=max_delete_fraction,
+            validity_type=validity_type,
+            validity_end=validity_end,
+        ).write()
+        return summarize(self.spark, table, target_table, counts, started, logger)
+
+    def preview(
+        self,
+        df_src: DataFrame,
+        target_table: str,
+        business_keys: list[str] | str,
+        date_column: str = DEFAULT_DATE_COLUMN,
+        ignore_columns: list[str] | None = None,
+        non_copy_fields: list[str] | None = None,
+        open_end_date: datetime | None = OPEN_END_DATE,
+        scd_columns: SCD2ColumnNames | dict[str, str] | None = None,
+        enable_latest_record_flag: bool = False,
+        source_type: SourceType = SourceType.FULL,
+        add_new_columns: bool = False,
+        max_delete_fraction: float | None = None,
+        validity_type: ValidityType | str = ValidityType.TIMESTAMP,
+        validity_end: ValidityEnd | str = ValidityEnd.EXCLUSIVE,
+    ) -> DataFrame:
+        """Return the rows that `load()` would write, without writing anything.
+
+        Takes the same arguments and runs the same checks as `load()`. The column
+        `_change_type` says what happens to each row: `insert` for a
+        new version or `update` for an existing one, mostly to close it.
+        Unchanged rows are left out. `load()` works the rows out again, so it uses the
+        source as it is then.
+        """
+        return self._plan(
+            df_src=df_src,
+            target_table=target_table,
+            business_keys=business_keys,
+            date_column=date_column,
+            ignore_columns=ignore_columns,
+            non_copy_fields=non_copy_fields,
+            open_end_date=open_end_date,
+            scd_columns=scd_columns,
+            enable_latest_record_flag=enable_latest_record_flag,
+            source_type=source_type,
+            add_new_columns=add_new_columns,
+            max_delete_fraction=max_delete_fraction,
+            validity_type=validity_type,
+            validity_end=validity_end,
+        ).preview()
+
+    def _plan(
+        self,
+        df_src: DataFrame,
+        target_table: str,
+        business_keys: list[str] | str,
+        date_column: str,
+        ignore_columns: list[str] | None,
+        non_copy_fields: list[str] | None,
+        open_end_date: datetime | None,
+        scd_columns: SCD2ColumnNames | dict[str, str] | None,
+        enable_latest_record_flag: bool,
+        source_type: SourceType,
+        add_new_columns: bool,
+        max_delete_fraction: float | None,
+        validity_type: ValidityType | str,
+        validity_end: ValidityEnd | str,
+    ) -> LoadPlan:
+        table = quote_table(target_table)
         config = SCD2Config.create(
             business_keys=business_keys,
             date_column=date_column,
@@ -241,13 +321,20 @@ class SCD2Loader:
             read_last_snapshot(self.spark, target_table) if target is not None else None
         )
         changes, latest_snapshot = self._process(df_src, target, config, last_snapshot)
-        counts = persist_changes(
-            self.spark, changes, target_table, target, config, added
+
+        def write() -> RowCounts:
+            counts = persist_changes(
+                self.spark, changes, target_table, target, config, added
+            )
+            # Recorded after the data: if this fails, repeating the load is harmless.
+            if latest_snapshot != last_snapshot:
+                record_last_snapshot(self.spark, target_table, latest_snapshot)
+            return counts
+
+        return LoadPlan(
+            lambda: preview_changes(self.spark, changes, target_table, target, config),
+            write,
         )
-        # Recorded after the data: if this fails, repeating the load is harmless.
-        if latest_snapshot != last_snapshot:
-            record_last_snapshot(self.spark, target_table, latest_snapshot)
-        return summarize(self.spark, table, target_table, counts, started, logger)
 
     def _process(
         self,

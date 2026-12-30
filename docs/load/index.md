@@ -28,6 +28,39 @@ Two questions decide it: what does your source hold, and do you need old values?
 - Rows are written in one atomic step.
 - `add_new_columns=True` adds [new source columns](../guides/new-columns.md).
 
+## Preview a load
+
+`preview()` takes the same arguments as `load()` and returns the rows it would write. Nothing
+is written, and the same checks run:
+
+```python
+loader.preview(source, "gold.dim_employee", "employee_id").show()
+```
+
+With the [quickstart](../quickstart.md) data for day 2, using SCD2:
+
+<div class="data" markdown>
+
+| _change_type | employee_id | department | valid_from | valid_until |
+|---|---|---|---|---|
+| `update` | 1 | Engineering | 2024-01-01 | 2024-01-02 |
+| `insert` | 1 | Marketing | 2024-01-02 | 9999-12-31 |
+| `insert` | 3 | Finance | 2024-01-02 | 9999-12-31 |
+
+</div>
+
+- `insert` and `update` rows show the new values, and `delete` rows the values that go away.
+- SCD2 closes a version with an `update`, also when the key was deleted. With
+  `enable_latest_record_flag`, a key that comes back also updates its last closed version.
+- An overwrite shows every row it replaces as `delete`, even if the same row comes back.
+- For a change feed, use `preview_scd1()` or `preview_scd2()`.
+
+!!! note "`load()` works the rows out again"
+
+    If the source or the table changes after the preview, the load can write other rows. To
+    load what you reviewed, save the source to a table first, use that table for both, and let
+    nothing else write to the target in between. Only `insert_date` then differs.
+
 ## See what a load did
 
 Every load returns a `LoadSummary`:

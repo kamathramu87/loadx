@@ -61,7 +61,8 @@ class Table(Generic[P]):
     """A function that returns rows, with the table they are written to.
 
     Created by `loadx.table`. Calling it runs the function and returns its DataFrame
-    without writing anything, which is useful in tests. `load()` writes the table.
+    without writing anything, which is useful in tests. `preview()` returns the rows that
+    a load would write, and `load()` writes the table.
     """
 
     def __init__(
@@ -89,7 +90,20 @@ class Table(Generic[P]):
         Arguments are passed to the function. Raises the errors of the loader that
         the write strategy uses.
         """
-        rows = self._function(*args, **kwargs)
+        summary: LoadSummary = self._run("load", self._function(*args, **kwargs))
+        return summary
+
+    def preview(self, *args: P.args, **kwargs: P.kwargs) -> DataFrame:
+        """Run the function and return the rows that `load()` would write.
+
+        Nothing is written. The column `_change_type` holds `insert`, `update` or
+        `delete` for each row. Arguments are passed to the function.
+        """
+        changes: DataFrame = self._run("preview", self._function(*args, **kwargs))
+        return changes
+
+    def _run(self, action: str, rows: DataFrame) -> Any:
+        """Call the loader's method for "load" or "preview"."""
         # Not isinstance: Spark Connect has a DataFrame class of its own.
         if not hasattr(rows, "sparkSession"):
             raise ConfigurationError(
@@ -100,9 +114,8 @@ class Table(Generic[P]):
         options = dict(self.options)
         if self.primary_key is not None:
             options["business_keys"] = self.primary_key
-        write = getattr(loader(rows.sparkSession), method)
-        summary: LoadSummary = write(rows, self.name, **options)
-        return summary
+        run = getattr(loader(rows.sparkSession), method.replace("load", action))
+        return run(rows, self.name, **options)
 
 
 def table(

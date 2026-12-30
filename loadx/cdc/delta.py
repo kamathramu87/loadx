@@ -5,9 +5,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+import pyspark.sql.functions as f
+
 from loadx.cdc.config import COL_IS_DELETE
 from loadx.cdc.transforms import MAX_REPORTED_VALUES, SAME_SEQUENCE_HINT
 from loadx.exceptions import DataValidationError
+from loadx.plan import DELETE, INSERT, UPDATE, with_change_type
 from loadx.utils.delta import quote_identifier, quote_table
 from loadx.utils.writes import merge
 
@@ -44,19 +47,6 @@ def merge_latest(
     view = f"loadx_cdc_{uuid4().hex}"
     latest.createOrReplaceTempView(view)
     try:
-        same_sequence = " AND ".join(f"t.{c} = s.{c}" for c in sequence)
-        same_values = " AND ".join(f"t.{c} <=> s.{c}" for c in attributes)
-        conflicts = spark.sql(
-            f"SELECT {', '.join(f's.{c}' for c in [*keys, *sequence])} "  # noqa: S608 -- all identifiers are quoted
-            f"FROM {table} AS t JOIN {quote_identifier(view)} AS s "
-            f"ON {on_keys} AND {same_sequence} "
-            f"WHERE {is_delete} OR NOT ({same_values}) LIMIT {MAX_REPORTED_VALUES}"
-        ).collect()
-        if conflicts:
-            raise DataValidationError(
-                "Changes differ from the stored row with the same sequence, "
-                f"e.g. {[r.asDict() for r in conflicts]}. {SAME_SEQUENCE_HINT}"
-            )
         return merge(
             spark,
             f"MERGE INTO {table} AS t "  # noqa: S608 -- all identifiers are quoted
@@ -68,6 +58,59 @@ def merge_latest(
         )
     finally:
         spark.catalog.dropTempView(view)
+
+
+def validate_same_sequence(
+    latest: DataFrame,
+    target: DataFrame,
+    business_keys: list[str],
+    sequence_columns: list[str],
+) -> None:
+    """Reject changes that differ from the stored row with the same sequence."""
+    keys = [quote_identifier(c) for c in business_keys]
+    sequence = [quote_identifier(c) for c in sequence_columns]
+    stored = [quote_identifier(c) for c in target.columns]
+    same_row = " AND ".join(f"t.{c} = s.{c}" for c in [*keys, *sequence])
+    same_values = " AND ".join(f"t.{c} <=> s.{c}" for c in stored if c not in keys)
+    conflicts = (
+        latest.alias("s")
+        .join(target.alias("t"), f.expr(same_row))
+        .filter(f"s.{quote_identifier(COL_IS_DELETE)} OR NOT ({same_values})")
+        .select(*(f.col(f"s.{c}") for c in [*keys, *sequence]))
+        .limit(MAX_REPORTED_VALUES)
+        .collect()
+    )
+    if conflicts:
+        raise DataValidationError(
+            "Changes differ from the stored row with the same sequence, "
+            f"e.g. {[r.asDict() for r in conflicts]}. {SAME_SEQUENCE_HINT}"
+        )
+
+
+def preview_latest(
+    latest: DataFrame,
+    target: DataFrame,
+    business_keys: list[str],
+    sequence_columns: list[str],
+) -> DataFrame:
+    """The rows that `merge_latest` would write. A deleted row has its stored values."""
+    keys = [quote_identifier(c) for c in business_keys]
+    is_new = f.expr(f"t.{keys[0]} IS NULL")
+    is_delete = f.col(f"s.{quote_identifier(COL_IS_DELETE)}")
+    is_newer = f.expr(_is_newer([quote_identifier(c) for c in sequence_columns]))
+    same_key = f.expr(" AND ".join(f"t.{c} = s.{c}" for c in keys))
+    joined = latest.alias("s").join(target.alias("t"), same_key, "left")
+    changes = joined.filter(f.when(is_new, ~is_delete).otherwise(is_newer))
+    return with_change_type(
+        changes,
+        f.when(is_new, INSERT).when(is_delete, DELETE).otherwise(UPDATE),
+        {
+            name: f.when(is_delete, f.col(f"t.{quote_identifier(name)}")).otherwise(
+                f.col(f"s.{quote_identifier(name)}")
+            )
+            for name in target.columns
+        },
+    )
 
 
 def _is_newer(sequence: list[str]) -> str:

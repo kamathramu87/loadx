@@ -15,6 +15,7 @@ from pyspark.sql.types import (
     FloatType,
     IntegerType,
     LongType,
+    MapType,
     NullType,
     NumericType,
     ShortType,
@@ -97,6 +98,70 @@ def fit_to_table(
             for c in df.columns
         ]
     )
+
+
+def as_appended(df: DataFrame, table: StructType) -> DataFrame:
+    """The rows as Delta stores them in an append or overwrite.
+
+    Unlike a merge, these writes only accept the types of the table. Delta fills in
+    nulls, widens small integers and matches struct fields by name. Raises
+    DataValidationError where it would reject the write.
+    """
+    columns = {field.name: field.dataType for field in df.schema.fields}
+    values = []
+    problems = []
+    for field in table.fields:
+        name = quote_identifier(field.name)
+        source = columns[field.name]
+        try:
+            values.append(f"{_stored(name, source, field.dataType)} AS {name}")
+        except _IncompatibleTypesError:
+            problems.append(_describe(field.name, source, field.dataType))
+    if problems:
+        raise DataValidationError(
+            f"Source column types do not match the table: {'; '.join(problems)}. "
+            "Delta does not convert them in this load. Cast them in the source."
+        )
+    return df.select(*(f.expr(value) for value in values))
+
+
+def _stored(value: str, source: DataType, target: DataType, depth: int = 0) -> str:
+    if _same(source, target):
+        return value
+    if isinstance(source, StructType) and isinstance(target, StructType):
+        by_name = {field.name.lower(): field for field in source.fields}
+        if not by_name.keys() <= {field.name.lower() for field in target.fields}:
+            raise _IncompatibleTypesError
+        parts = []
+        for field in target.fields:
+            found = by_name.get(field.name.lower())
+            part = (
+                f"CAST(NULL AS {sql_type(field.dataType)})"
+                if found is None
+                else _stored(
+                    f"{value}.{quote_identifier(found.name)}",
+                    found.dataType,
+                    field.dataType,
+                    depth,
+                )
+            )
+            parts.append(f"{part} AS {quote_identifier(field.name)}")
+        return f"CASE WHEN {value} IS NOT NULL THEN struct({', '.join(parts)}) END"
+    if isinstance(source, ArrayType) and isinstance(target, ArrayType):
+        item = f"loadx_item_{depth}"
+        element = _stored(item, source.elementType, target.elementType, depth + 1)
+        return f"transform({value}, {item} -> {element})"
+    small = (ByteType, ShortType, IntegerType)
+    widens = (
+        isinstance(source, small)
+        and isinstance(target, small)
+        and small.index(type(source)) < small.index(type(target))
+    )
+    if isinstance(source, NullType) or widens:
+        return f"CAST({value} AS {sql_type(target)})"
+    if isinstance(source, MapType) and isinstance(target, MapType):
+        return value  # Left to Delta
+    raise _IncompatibleTypesError
 
 
 def _reject_lost_values(

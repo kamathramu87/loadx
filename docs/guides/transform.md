@@ -1,7 +1,8 @@
 # Merge rows yourself
 
 `transform()` works out the same changes as `load()` but writes nothing. Use it when the table
-is not a Delta table, or when you want to write the merge.
+is not a Delta table, or when you want to write the merge. To only look at the changes of a Delta table, use
+[`preview()`](../load/index.md#preview-a-load).
 
 ```python
 from loadx import SCD2Loader

@@ -5,14 +5,18 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+import pyspark.sql.functions as f
+from pyspark.sql.types import DateType, TimestampNTZType, TimestampType
+
 from loadx.exceptions import DataValidationError
+from loadx.plan import INSERT, UPDATE, with_change_type
 from loadx.scd2.config import UPSERT_FLAG_COLUMN
 from loadx.utils.delta import add_columns, quote_identifier, quote_table
 from loadx.utils.writes import create_table, merge
 
 if TYPE_CHECKING:
-    from pyspark.sql import DataFrame, SparkSession
-    from pyspark.sql.types import StructField
+    from pyspark.sql import Column, DataFrame, SparkSession
+    from pyspark.sql.types import DataType, StructField
 
     from loadx.scd2.config import SCD2Config
     from loadx.summary import RowCounts
@@ -53,12 +57,7 @@ def persist_changes(
         return create_table(
             spark, changes.drop(UPSERT_FLAG_COLUMN), quote_table(target_table)
         )
-    optional = {UPSERT_FLAG_COLUMN, config.date_column}
-    missing = set(changes.columns) - set(target.columns) - optional
-    if missing:
-        raise DataValidationError(
-            f"Target is missing SCD2 output columns: {sorted(missing)}"
-        )
+    _validate_target_columns(changes, target, config)
     return merge_changes(
         spark,
         changes,
@@ -68,6 +67,59 @@ def persist_changes(
         target.columns,
         added,
     )
+
+
+def preview_changes(
+    spark: SparkSession,
+    changes: DataFrame,
+    target_table: str,
+    target: DataFrame | None,
+    config: SCD2Config,
+) -> DataFrame:
+    """The versions that `persist_changes` would write."""
+    stored: dict[str, DataType] = {}
+    if target is None:
+        names = [c for c in changes.columns if c != UPSERT_FLAG_COLUMN]
+    else:
+        _validate_target_columns(changes, target, config)
+        _validate_changes_columns(changes, target.columns)
+        names = target.columns
+        # The MERGE converts to these, such as timestamps to a stored date.
+        fields = spark.table(quote_table(target_table)).schema.fields
+        stored = {field.name: field.dataType for field in fields}
+    types = {field.name: field.dataType for field in changes.schema.fields}
+
+    def value(name: str) -> Column:
+        column = f.col(quote_identifier(name))
+        wanted = stored.get(name, types[name])
+        is_time = isinstance(wanted, DateType | TimestampType | TimestampNTZType)
+        return column.cast(wanted) if is_time and wanted != types[name] else column
+
+    is_new = f.col(UPSERT_FLAG_COLUMN) == "I"
+    return with_change_type(
+        changes,
+        f.when(is_new, INSERT).otherwise(UPDATE),
+        {name: value(name) for name in names},
+    )
+
+
+def _validate_target_columns(
+    changes: DataFrame, target: DataFrame, config: SCD2Config
+) -> None:
+    optional = {UPSERT_FLAG_COLUMN, config.date_column}
+    missing = set(changes.columns) - set(target.columns) - optional
+    if missing:
+        raise DataValidationError(
+            f"Target is missing SCD2 output columns: {sorted(missing)}"
+        )
+
+
+def _validate_changes_columns(changes: DataFrame, target_columns: list[str]) -> None:
+    missing = set(target_columns) - set(changes.columns)
+    if missing:
+        raise DataValidationError(
+            f"Merge source is missing target columns: {sorted(missing)}"
+        )
 
 
 def merge_changes(
@@ -85,11 +137,7 @@ def merge_changes(
     Match on the version start as well as the business key so closing a version
     cannot overwrite another version of the same dimension member.
     """
-    missing = set(target_columns) - set(changes.columns)
-    if missing:
-        raise DataValidationError(
-            f"Merge source is missing target columns: {sorted(missing)}"
-        )
+    _validate_changes_columns(changes, target_columns)
     # Only after every check, so that a rejected load leaves the table as it was.
     add_columns(spark, target_table, added or [])
     view = f"loadx_scd2_{uuid4().hex}"

@@ -53,6 +53,7 @@ SCD2 has two public entry points on `SCD2Loader`:
 ```
 loadx/
 ├── __init__.py              # public exports
+├── plan.py                  # LoadPlan: a checked load that preview() shows and load() writes
 ├── summary.py               # LoadSummary, returned by every load()
 ├── declarative.py           # `loadx.table` decorator: maps write_strategy to a loader method
 ├── exceptions.py            # Custom exception hierarchy
@@ -110,7 +111,8 @@ SCD2Loader.transform()
           → transforms.finalize_output()          # Keep new/changed rows, select final columns
           → transforms.clear_previous_latest_flags()  # Reappearing keys (if target and latest flag enabled)
 
-SCD2Loader.load()
+SCD2Loader.load(), and preview() up to the write
+  → SCD2Loader._plan()
   → SCD2Loader._process()             # Same pipeline, reading the existing table as target
   → delta.persist_changes()
       → create the Delta table        # If missing; upsert_flag is dropped
@@ -132,6 +134,7 @@ SCD2Loader.load()
 - **New columns**: `add_new_columns=True` adds missing top-level source columns with `ALTER TABLE`, after all validation has run against the target plus empty columns (`utils/delta.with_empty_columns`). Columns are never dropped or retyped.
 - **Delta loads**: The latest snapshot date is stored in the table property `loadx.last_snapshot_micros`, because a load without changes leaves no other trace of its date. Writers to one dimension must be serialized because the transformation reads the target before the atomic merge.
 - **Change feeds**: `CDCLoader.load_scd2()` marks delete records with `COL_DELETED` and reuses `transforms.build_changes()`, so its tables match full-snapshot loads. Each change is compared with the history of its own key, not a table-wide date, because keys may arrive out of order. `load_scd1()` stores the sequence columns for that comparison and keeps nothing for deleted keys.
+- **Previews**: `load()` and `preview()` of a loader take the same arguments and share `_plan()`, which runs every check and writes nothing. A new check belongs there, and a new write condition needs the same change in the `preview_*` function next to the MERGE. Previews join DataFrames instead of using temporary views, which Spark Connect resolves only when the result is read. Appends and overwrites only accept the table's types, so their previews use `types.as_appended()`, which follows Delta's rules, instead of `fit_to_table()`.
 - **Load summaries**: A MERGE returns its counts. Appends and overwrites are found in the table history by a `userMetadata` tag, and a new table by version 0, because Delta drops the tag there. Reading counts must never fail a load whose rows are written, so unknown counts are `None`. Do not set the tag in the session configuration, which other writers share.
 - **`loadx.table`**: A thin layer over the loaders. Valid options come from the loader method's signature, so a new loader parameter needs no change in `declarative.py`.
 - **Generated SQL**: `sql.py` restates the pipeline in SQL, so a change to `transforms.py` semantics needs the same change there. `tests/test_scd2_sql.py` compares its tables with `load()`.
