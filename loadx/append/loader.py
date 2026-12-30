@@ -12,11 +12,12 @@ from loadx.utils.delta import (
     add_columns,
     new_columns,
     quote_table,
+    select_columns,
     validate_same_columns,
     with_empty_columns,
 )
 from loadx.utils.spark_factory import SparkSessionFactory
-from loadx.utils.types import as_appended
+from loadx.utils.types import fit_for_write
 from loadx.utils.writes import append, create_table
 
 if TYPE_CHECKING:
@@ -69,7 +70,8 @@ class AppendLoader:
 
         Raises:
             ConfigurationError: When the table name is invalid
-            DataValidationError: When the source and target columns differ
+            DataValidationError: When the source and target columns differ, or a value
+                does not fit the type of its target column
         """
         started = time.perf_counter()
         table = quote_table(target_table)
@@ -119,12 +121,14 @@ class AppendLoader:
         added = new_columns(df_src.schema, target.columns) if add_new_columns else []
         target = with_empty_columns(target, added)
         validate_same_columns(df_src.columns, target.columns)
+        rows = fit_for_write(df_src, target.schema)
 
         def write() -> RowCounts:
             logger.info("Appending to %s", table)
             add_columns(self.spark, target_table, added)
-            return append(self.spark, df_src, table)
+            return append(self.spark, rows, table)
 
         return LoadPlan(
-            lambda: with_change_type(as_appended(df_src, target.schema), INSERT), write
+            lambda: with_change_type(select_columns(rows, target.columns), INSERT),
+            write,
         )

@@ -89,7 +89,7 @@ def test_missing_source_column_is_rejected(spark, loader, table, add_new_columns
 def test_values_of_another_type_are_not_written_as_null(spark, loader, table):
     loader.load(events(spark, *FIRST), table)
     source = spark.sql("SELECT 'abc' AS id, 'click' AS kind")
-    with pytest.raises(Exception, match=r"(?i)cast|merge|incompatible"):
+    with pytest.raises(DataValidationError, match="do not fit"):
         loader.load(source, table)
     assert rows(spark.table(table)) == FIRST
 

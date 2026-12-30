@@ -27,6 +27,8 @@ An empty source is allowed and adds no rows.
 |---|---|---|
 | `add_new_columns` | `False` | Adds [new source columns](../guides/new-columns.md) to the table |
 
-The source needs the same column names as the table, in any order.
+The source needs the same column names as the table, in any order. Values are converted to
+the table's types, and one that [does not fit](../reference/input-validation.md#types) raises
+an error.
 
 Signatures and types are in the [API reference](../api/append/loader.md).

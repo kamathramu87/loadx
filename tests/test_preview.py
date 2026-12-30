@@ -4,7 +4,6 @@ import inspect
 from collections import Counter
 
 import pytest
-from pyspark.errors import AnalysisException
 
 import loadx
 from loadx import AppendLoader, CDCLoader, OverwriteLoader, SCD1Loader, SCD2Loader
@@ -241,6 +240,11 @@ def test_scd2_table_with_date_columns(spark, table):
     ("stored", "new"),
     [
         ("7", "CAST(8 AS SMALLINT)"),
+        ("7", "8L"),
+        ("7L", "8"),
+        ("'001'", "2"),
+        ("7", "'8'"),
+        ("map('a', 1)", "map('b', CAST(NULL AS INT))"),
         ("'a'", "NULL"),
         ("named_struct('a', 1, 'b', 'x')", "named_struct('b', 'y', 'A', 2)"),
         ("named_struct('a', 1, 'b', 'x')", "named_struct('a', 2)"),
@@ -250,7 +254,7 @@ def test_scd2_table_with_date_columns(spark, table):
         ),
     ],
 )
-def test_types_that_delta_accepts(spark, table, loader, stored, new):
+def test_types_that_fit(spark, table, loader, stored, new):
     spark.sql(f"CREATE TABLE {table} USING DELTA AS SELECT 1 AS id, {stored} AS v")
     source = spark.sql(f"SELECT 2 AS id, {new} AS v")
     changes = loader(spark).preview(source, table)
@@ -266,18 +270,33 @@ def test_types_that_delta_accepts(spark, table, loader, stored, new):
     assert types[0] == types[1]
 
 
-@pytest.mark.parametrize("loader", [AppendLoader, OverwriteLoader])
+@pytest.mark.parametrize(
+    ("loader", "options"),
+    [
+        (AppendLoader, {}),
+        (OverwriteLoader, {}),
+        (OverwriteLoader, {"replace_where": "id = 1"}),
+    ],
+)
 @pytest.mark.parametrize(
     ("stored", "new"),
-    [("'001'", "2"), ("1", "2.7D"), ("1", "5L"), ("CAST(1 AS SMALLINT)", "2")],
+    [
+        ("1", "2.7D"),
+        ("1", "3000000000"),
+        ("1", "'x'"),
+        ("CAST(1 AS SMALLINT)", "70000"),
+        ("DATE'2024-01-01'", "TIMESTAMP'2024-01-02 03:00:00'"),
+        ("named_struct('a', 1)", "named_struct('a', 2, 'c', 3)"),
+        ("map('a', 1)", "map('a', 'x')"),
+    ],
 )
-def test_types_that_delta_rejects(spark, table, loader, stored, new):
-    spark.sql(f"CREATE TABLE {table} USING DELTA AS SELECT {stored} AS v")
-    source = spark.sql(f"SELECT {new} AS v")
-    with pytest.raises(DataValidationError, match="types do not match"):
-        loader(spark).preview(source, table)
-    with pytest.raises(AnalysisException):
-        loader(spark).load(source, table)
+def test_values_that_do_not_fit(spark, table, loader, options, stored, new):
+    spark.sql(f"CREATE TABLE {table} USING DELTA AS SELECT 1 AS id, {stored} AS v")
+    source = spark.sql(f"SELECT 1 AS id, {new} AS v")
+    for run in (loader(spark).preview, loader(spark).load):
+        with pytest.raises(DataValidationError, match="do not (match|fit)"):
+            run(source, table, **options)
+    assert latest_version(spark, table) == 0
 
 
 def test_rejected_changes_do_not_add_columns(spark, table):

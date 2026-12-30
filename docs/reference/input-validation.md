@@ -39,10 +39,10 @@ timestamps needs [whole seconds](../load/scd2.md#dates-timestamps-and-overlap).
 
 ## Types
 
-When a table exists, SCD1, SCD2 and change feed loads convert the source to the types of its
-columns before they compare rows:
+When a table exists, every loader converts the source to the types of its columns:
 
-- Struct fields are matched by name, in any order. The names must be the same.
+- Struct fields are matched by name, in any order. The names must be the same, but in an
+  append or overwrite the source may lack some, which become null.
 - A value must fit. 10.0 can go into an integer column, but 10.7, `'abc'` and `'007'` raise
   `DataValidationError`. So does a time of day in a date column.
 - Decimal and float columns round fractions to their own precision, except in business keys.

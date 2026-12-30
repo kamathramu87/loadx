@@ -100,68 +100,52 @@ def fit_to_table(
     )
 
 
-def as_appended(df: DataFrame, table: StructType) -> DataFrame:
-    """The rows as Delta stores them in an append or overwrite.
+def fit_for_write(df: DataFrame, table: StructType) -> DataFrame:
+    """Give the rows of an append or overwrite the types of the table.
 
-    Unlike a merge, these writes only accept the types of the table. Delta fills in
-    nulls, widens small integers and matches struct fields by name. Raises
-    DataValidationError where it would reject the write.
+    Delta itself is no safe guard here: Delta 3 rejects other types, but Delta 4 may
+    convert them and drop the fraction of 2.7 in an integer column. Like Delta, this
+    fills in nulls for struct fields that the source lacks.
+
+    Raises DataValidationError like `fit_to_table`.
     """
-    columns = {field.name: field.dataType for field in df.schema.fields}
-    values = []
-    problems = []
-    for field in table.fields:
-        name = quote_identifier(field.name)
-        source = columns[field.name]
-        try:
-            values.append(f"{_stored(name, source, field.dataType)} AS {name}")
-        except _IncompatibleTypesError:
-            problems.append(_describe(field.name, source, field.dataType))
-    if problems:
-        raise DataValidationError(
-            f"Source column types do not match the table: {'; '.join(problems)}. "
-            "Delta does not convert them in this load. Cast them in the source."
-        )
-    return df.select(*(f.expr(value) for value in values))
+    types = {field.name: field.dataType for field in table.fields}
+    if any(not _same(field.dataType, types[field.name]) for field in df.schema.fields):
+        values = []
+        for field in df.schema.fields:
+            name = quote_identifier(field.name)
+            filled = _fill_structs(name, field.dataType, types[field.name])
+            values.append(f.expr(filled).alias(field.name))
+        df = df.select(*values)
+    return fit_to_table(df, table, keys=())
 
 
-def _stored(value: str, source: DataType, target: DataType, depth: int = 0) -> str:
+def _fill_structs(
+    value: str, source: DataType, target: DataType, depth: int = 0
+) -> str:
+    """SQL that adds the struct fields missing in a value, at any depth, as nulls."""
     if _same(source, target):
         return value
-    if isinstance(source, StructType) and isinstance(target, StructType):
-        by_name = {field.name.lower(): field for field in source.fields}
-        if not by_name.keys() <= {field.name.lower() for field in target.fields}:
-            raise _IncompatibleTypesError
-        parts = []
-        for field in target.fields:
-            found = by_name.get(field.name.lower())
-            part = (
-                f"CAST(NULL AS {sql_type(field.dataType)})"
-                if found is None
-                else _stored(
-                    f"{value}.{quote_identifier(found.name)}",
-                    found.dataType,
-                    field.dataType,
-                    depth,
-                )
-            )
-            parts.append(f"{part} AS {quote_identifier(field.name)}")
-        return f"CASE WHEN {value} IS NOT NULL THEN struct({', '.join(parts)}) END"
     if isinstance(source, ArrayType) and isinstance(target, ArrayType):
         item = f"loadx_item_{depth}"
-        element = _stored(item, source.elementType, target.elementType, depth + 1)
-        return f"transform({value}, {item} -> {element})"
-    small = (ByteType, ShortType, IntegerType)
-    widens = (
-        isinstance(source, small)
-        and isinstance(target, small)
-        and small.index(type(source)) < small.index(type(target))
-    )
-    if isinstance(source, NullType) or widens:
-        return f"CAST({value} AS {sql_type(target)})"
-    if isinstance(source, MapType) and isinstance(target, MapType):
-        return value  # Left to Delta
-    raise _IncompatibleTypesError
+        element = _fill_structs(item, source.elementType, target.elementType, depth + 1)
+        return value if element == item else f"transform({value}, {item} -> {element})"
+    if not isinstance(source, StructType) or not isinstance(target, StructType):
+        return value
+    by_name = {field.name.lower(): field for field in source.fields}
+    names = {field.name.lower() for field in target.fields}
+    if len(by_name) != len(source.fields) or not by_name.keys() <= names:
+        return value  # Rejected by fit_to_table
+    parts = []
+    for field in target.fields:
+        found = by_name.get(field.name.lower())
+        if found is None:
+            part = f"CAST(NULL AS {sql_type(field.dataType)})"
+        else:
+            inner = f"{value}.{quote_identifier(found.name)}"
+            part = _fill_structs(inner, found.dataType, field.dataType, depth)
+        parts.append(f"{part} AS {quote_identifier(field.name)}")
+    return f"CASE WHEN {value} IS NOT NULL THEN struct({', '.join(parts)}) END"
 
 
 def _reject_lost_values(
@@ -200,6 +184,10 @@ def _same(source: DataType, target: DataType) -> bool:
         )
     if isinstance(source, ArrayType) and isinstance(target, ArrayType):
         return _same(source.elementType, target.elementType)
+    if isinstance(source, MapType) and isinstance(target, MapType):
+        return _same(source.keyType, target.keyType) and _same(
+            source.valueType, target.valueType
+        )
     return source == target
 
 
