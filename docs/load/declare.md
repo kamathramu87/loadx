@@ -21,6 +21,7 @@ dim_employee.load()
 
 Nothing is written until you call `dim_employee.load()`, which returns a
 [summary of what it did](index.md#see-what-a-load-did).
+`dim_employee.preview()` returns the [rows it would write](index.md#preview-a-load), and
 `dim_employee()` only returns the function's DataFrame, which is useful in tests.
 
 ## Strategies
@@ -58,7 +59,7 @@ def dim_employee(day):
 dim_employee.load("2026-01-31")
 ```
 
-Arguments of `load()` go to your function. A wrong strategy, an unknown option or a missing
+Arguments of `load()` and `preview()` go to your function. A wrong strategy, an unknown option or a missing
 key raises an error when the function is declared, before any data is read.
 
 ## If you know dlt

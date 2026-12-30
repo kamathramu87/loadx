@@ -35,6 +35,8 @@ same load twice does not add rows. The table does not need to be partitioned.
 | `replace_where` | `None` | SQL condition for the rows to replace. Without it, the whole table is replaced |
 | `add_new_columns` | `False` | Adds [new source columns](../guides/new-columns.md) to the table |
 
-The source needs the same column names as the table, in any order.
+The source needs the same column names as the table, in any order. Values are converted to
+the table's types, and one that [does not fit](../reference/input-validation.md#types) raises
+an error.
 
 Signatures and types are in the [API reference](../api/overwrite/loader.md).

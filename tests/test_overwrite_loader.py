@@ -127,6 +127,6 @@ def test_dynamic_partition_mode_does_not_change_what_is_replaced(
 def test_values_of_another_type_are_not_written_as_null(spark, loader, table):
     loader.load(frame(spark, OLD), table)
     source = frame(spark, OLD[:1]).selectExpr("day", "region", "'abc' AS amount")
-    with pytest.raises(Exception, match=r"(?i)cast|merge|incompatible"):
+    with pytest.raises(DataValidationError, match="do not fit"):
         loader.load(source, table)
     assert rows(spark.table(table)) == OLD

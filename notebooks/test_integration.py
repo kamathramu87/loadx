@@ -391,6 +391,63 @@ def test_load_summary(new_table):
 # COMMAND ----------
 
 
+def test_preview(new_table):
+    """A preview must match its load and leave the table alone."""
+
+    def rows(*values):
+        return spark.createDataFrame(
+            list(values), "id int, v string, seq timestamp, op string"
+        )
+
+    def require_same(preview, load, table, expected):
+        before = spark.table(quote_table(table)).count()
+        kinds = [row["_change_type"] for row in preview().collect()]
+        counts = tuple(kinds.count(kind) for kind in ("insert", "update", "delete"))
+        require(counts == expected, f"Preview: expected {expected}, got {counts}")
+        require(spark.table(quote_table(table)).count() == before, "Preview wrote rows")
+        summary = load()
+        loaded = (summary.rows_inserted, summary.rows_updated, summary.rows_deleted)
+        require(loaded == expected, f"Load: expected {expected}, got {summary}")
+
+    day1, day2 = datetime(2024, 1, 1), datetime(2024, 1, 2)
+    first = rows((1, "a", day1, "I"), (2, "b", day1, "I"))
+    second = rows((1, "x", day2, "U"), (2, None, day2, "D"), (3, "c", day2, "I"))
+    loader = CDCLoader(spark)
+    for preview, load, expected in (
+        (loader.preview_scd1, loader.load_scd1, (1, 1, 1)),
+        (loader.preview_scd2, loader.load_scd2, (2, 2, 0)),
+    ):
+        table = new_table()
+        load(first, table, "id", "seq")
+        arguments = (second, table, "id", "seq")
+        require_same(
+            partial(preview, *arguments), partial(load, *arguments), table, expected
+        )
+
+    scd1, table = SCD1Loader(spark), new_table()
+    scd1.load(first, table, "id")
+    changed = rows((1, "x", day2, "I"), (2, "b", day1, "I"), (3, "c", day2, "I"))
+    arguments = (changed, table, "id")
+    require_same(
+        partial(scd1.preview, *arguments),
+        partial(scd1.load, *arguments),
+        table,
+        (1, 1, 0),
+    )
+
+    overwrite = OverwriteLoader(spark)
+    arguments = (rows((1, "z", day2, "I")), table, "id < 3")
+    require_same(
+        partial(overwrite.preview, *arguments),
+        partial(overwrite.load, *arguments),
+        table,
+        (1, 0, 2),
+    )
+
+
+# COMMAND ----------
+
+
 def test_declared_table(new_table):
     @loadx_table(name=new_table(), primary_key="id", write_strategy="scd2")
     def dim(day, *rows):
@@ -695,6 +752,7 @@ scenarios["SCD1 snapshots"] = test_scd1_snapshots
 scenarios["Overwrite: whole table and slice"] = test_overwrite
 scenarios["Append"] = test_append
 scenarios["Load summary"] = test_load_summary
+scenarios["Preview"] = test_preview
 scenarios["Declared with loadx.table"] = test_declared_table
 scenarios["New source columns"] = test_new_columns
 sql_engines = {"notebook": run_in_notebook}

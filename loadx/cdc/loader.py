@@ -12,11 +12,12 @@ from loadx.cdc.config import (
     DEFAULT_OPERATION_COLUMN,
     CDCFeed,
 )
-from loadx.cdc.delta import merge_latest
+from loadx.cdc.delta import merge_latest, preview_latest, validate_same_sequence
+from loadx.plan import INSERT, LoadPlan, with_change_type
 from loadx.scd1.transforms import validate_target as validate_scd1_target
 from loadx.scd2 import transforms as t
 from loadx.scd2.config import OPEN_END_DATE, SCD2Config, ValidityEnd, ValidityType
-from loadx.scd2.delta import persist_changes, read_last_snapshot
+from loadx.scd2.delta import persist_changes, preview_changes, read_last_snapshot
 from loadx.summary import summarize
 from loadx.utils.delta import (
     add_columns,
@@ -38,7 +39,7 @@ if TYPE_CHECKING:
         CDCOperations,
     )
     from loadx.scd2.config import SCD2ColumnNames
-    from loadx.summary import LoadSummary
+    from loadx.summary import LoadSummary, RowCounts
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +114,60 @@ class CDCLoader:
         """
         started = time.perf_counter()
         table = quote_table(target_table)
+        counts = self._plan_scd1(
+            df_changes=df_changes,
+            target_table=target_table,
+            business_keys=business_keys,
+            sequence_columns=sequence_columns,
+            operation_column=operation_column,
+            operations=operations,
+            non_copy_fields=non_copy_fields,
+            add_new_columns=add_new_columns,
+        ).write()
+        return summarize(self.spark, table, target_table, counts, started, logger)
+
+    def preview_scd1(
+        self,
+        df_changes: DataFrame,
+        target_table: str,
+        business_keys: list[str] | str,
+        sequence_columns: list[str] | str,
+        operation_column: str = DEFAULT_OPERATION_COLUMN,
+        operations: CDCOperations | None = None,
+        non_copy_fields: list[str] | None = None,
+        add_new_columns: bool = False,
+    ) -> DataFrame:
+        """Return the rows that `load_scd1()` would write, without writing anything.
+
+        Takes the same arguments and runs the same checks as `load_scd1()`. The column
+        `_change_type` says what happens to each row: `insert`,
+        `update` or `delete`.
+        Unchanged rows are left out. `load_scd1()` works the rows out again, so it uses the
+        source as it is then.
+        """
+        return self._plan_scd1(
+            df_changes=df_changes,
+            target_table=target_table,
+            business_keys=business_keys,
+            sequence_columns=sequence_columns,
+            operation_column=operation_column,
+            operations=operations,
+            non_copy_fields=non_copy_fields,
+            add_new_columns=add_new_columns,
+        ).preview()
+
+    def _plan_scd1(
+        self,
+        df_changes: DataFrame,
+        target_table: str,
+        business_keys: list[str] | str,
+        sequence_columns: list[str] | str,
+        operation_column: str,
+        operations: CDCOperations | None,
+        non_copy_fields: list[str] | None,
+        add_new_columns: bool,
+    ) -> LoadPlan:
+        table = quote_table(target_table)
         feed = CDCFeed.create(
             business_keys,
             sequence_columns,
@@ -122,39 +177,52 @@ class CDCLoader:
         )
         c.validate_columns(df_changes, feed)
         changes = c.prepare_changes(df_changes, feed)
-        if self.spark.catalog.tableExists(table):
-            target = self.spark.table(table)
-            rows = changes.drop(COL_IS_DELETE)
-            added = new_columns(rows.schema, target.columns) if add_new_columns else []
-            target = with_empty_columns(target, added)
-            validate_same_columns(rows.columns, target.columns)
-            validate_scd1_target(target, feed.business_keys)
-            c.validate_sequence_types(changes, target, feed)
-            # Other columns only matter in the changes that get written.
-            identity = [*feed.business_keys, *feed.sequence_columns]
-            others = [name for name in changes.columns if name not in identity]
-            changes = fit_to_table(changes, target.schema, identity, skip=others)
-            latest = c.latest_changes(
-                changes, feed.business_keys, feed.sequence_columns
-            )
-            latest = fit_to_table(latest, target.schema, identity)
-            logger.info("Merging changes into %s", table)
-            add_columns(self.spark, target_table, added)
-            counts = merge_latest(
-                self.spark,
-                latest,
-                target_table,
-                feed.business_keys,
-                feed.sequence_columns,
-            )
-        else:
-            logger.info("Creating %s", table)
+        if not self.spark.catalog.tableExists(table):
             latest = c.latest_changes(
                 changes, feed.business_keys, feed.sequence_columns
             )
             rows = latest.filter(~t.col(COL_IS_DELETE)).drop(COL_IS_DELETE)
-            counts = create_table(self.spark, rows, table)
-        return summarize(self.spark, table, target_table, counts, started, logger)
+
+            def create() -> RowCounts:
+                logger.info("Creating %s", table)
+                return create_table(self.spark, rows, table)
+
+            return LoadPlan(lambda: with_change_type(rows, INSERT), create)
+
+        target = self.spark.table(table)
+        stored = changes.drop(COL_IS_DELETE)
+        added = new_columns(stored.schema, target.columns) if add_new_columns else []
+        target = with_empty_columns(target, added)
+        validate_same_columns(stored.columns, target.columns)
+        validate_scd1_target(target, feed.business_keys)
+        c.validate_sequence_types(changes, target, feed)
+        # Other columns only matter in the changes that get written.
+        identity = [*feed.business_keys, *feed.sequence_columns]
+        others = [name for name in changes.columns if name not in identity]
+        changes = fit_to_table(changes, target.schema, identity, skip=others)
+        newest = c.latest_changes(changes, feed.business_keys, feed.sequence_columns)
+        newest = fit_to_table(newest, target.schema, identity)
+        validate_same_sequence(
+            newest, target, feed.business_keys, feed.sequence_columns
+        )
+
+        def write() -> RowCounts:
+            logger.info("Merging changes into %s", table)
+            add_columns(self.spark, target_table, added)
+            return merge_latest(
+                self.spark,
+                newest,
+                target_table,
+                feed.business_keys,
+                feed.sequence_columns,
+            )
+
+        return LoadPlan(
+            lambda: preview_latest(
+                newest, target, feed.business_keys, feed.sequence_columns
+            ),
+            write,
+        )
 
     def load_scd2(
         self,
@@ -230,6 +298,84 @@ class CDCLoader:
         """
         started = time.perf_counter()
         table = quote_table(target_table)
+        counts = self._plan_scd2(
+            df_changes=df_changes,
+            target_table=target_table,
+            business_keys=business_keys,
+            sequence_columns=sequence_columns,
+            operation_column=operation_column,
+            operations=operations,
+            ignore_columns=ignore_columns,
+            non_copy_fields=non_copy_fields,
+            open_end_date=open_end_date,
+            scd_columns=scd_columns,
+            enable_latest_record_flag=enable_latest_record_flag,
+            add_new_columns=add_new_columns,
+            validity_type=validity_type,
+            validity_end=validity_end,
+        ).write()
+        return summarize(self.spark, table, target_table, counts, started, logger)
+
+    def preview_scd2(
+        self,
+        df_changes: DataFrame,
+        target_table: str,
+        business_keys: list[str] | str,
+        sequence_columns: list[str] | str,
+        operation_column: str = DEFAULT_OPERATION_COLUMN,
+        operations: CDCOperations | None = None,
+        ignore_columns: list[str] | None = None,
+        non_copy_fields: list[str] | None = None,
+        open_end_date: datetime | None = OPEN_END_DATE,
+        scd_columns: SCD2ColumnNames | dict[str, str] | None = None,
+        enable_latest_record_flag: bool = False,
+        add_new_columns: bool = False,
+        validity_type: ValidityType | str = ValidityType.TIMESTAMP,
+        validity_end: ValidityEnd | str = ValidityEnd.EXCLUSIVE,
+    ) -> DataFrame:
+        """Return the rows that `load_scd2()` would write, without writing anything.
+
+        Takes the same arguments and runs the same checks as `load_scd2()`. The column
+        `_change_type` says what happens to each row: `insert` for a
+        new version or `update` for an existing one, mostly to close it.
+        Unchanged rows are left out. `load_scd2()` works the rows out again, so it uses the
+        source as it is then.
+        """
+        return self._plan_scd2(
+            df_changes=df_changes,
+            target_table=target_table,
+            business_keys=business_keys,
+            sequence_columns=sequence_columns,
+            operation_column=operation_column,
+            operations=operations,
+            ignore_columns=ignore_columns,
+            non_copy_fields=non_copy_fields,
+            open_end_date=open_end_date,
+            scd_columns=scd_columns,
+            enable_latest_record_flag=enable_latest_record_flag,
+            add_new_columns=add_new_columns,
+            validity_type=validity_type,
+            validity_end=validity_end,
+        ).preview()
+
+    def _plan_scd2(
+        self,
+        df_changes: DataFrame,
+        target_table: str,
+        business_keys: list[str] | str,
+        sequence_columns: list[str] | str,
+        operation_column: str,
+        operations: CDCOperations | None,
+        ignore_columns: list[str] | None,
+        non_copy_fields: list[str] | None,
+        open_end_date: datetime | None,
+        scd_columns: SCD2ColumnNames | dict[str, str] | None,
+        enable_latest_record_flag: bool,
+        add_new_columns: bool,
+        validity_type: ValidityType | str,
+        validity_end: ValidityEnd | str,
+    ) -> LoadPlan:
+        table = quote_table(target_table)
         feed = CDCFeed.create(
             business_keys,
             sequence_columns,
@@ -280,8 +426,16 @@ class CDCLoader:
                 rows, target, config, source_columns, last_snapshot
             )
         operations_to_merge = t.build_changes(rows, target, config, source_columns)
-        logger.info("Writing changes to %s", table)
-        counts = persist_changes(
-            self.spark, operations_to_merge, target_table, target, config, added
+
+        def write() -> RowCounts:
+            logger.info("Writing changes to %s", table)
+            return persist_changes(
+                self.spark, operations_to_merge, target_table, target, config, added
+            )
+
+        return LoadPlan(
+            lambda: preview_changes(
+                self.spark, operations_to_merge, target_table, target, config
+            ),
+            write,
         )
-        return summarize(self.spark, table, target_table, counts, started, logger)

@@ -8,6 +8,15 @@ Unreleased
   instead of a DataFrame, also with `@loadx.table`. It has the number of rows inserted, updated
   and deleted, the duration, and the complete table as `summary.table`. To upgrade, replace
   `loader.load(...).show()` with `loader.load(...).table.show()`.
+- Add `preview()` to every loader and to `@loadx.table`, and `preview_scd1()` and
+  `preview_scd2()` to `CDCLoader`. It returns the rows that a load would insert, update or
+  delete, and writes nothing.
+- Fix `AppendLoader` and `OverwriteLoader` when a column's type differs from the table's. On
+  Spark 4, an append could store 2.7 as 2 in an integer column without an error. Like the
+  other loaders, they now convert values to the table's types and reject a value that does
+  not fit. On Spark 3.5, where every other type was rejected, values that fit now load.
+- `CDCLoader.load_scd1()` checks changes against stored rows with the same sequence before it
+  adds new columns, so a rejected load leaves the table as it was.
 
 0.4.0 (2026-12-30)
 ------------------

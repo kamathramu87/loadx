@@ -6,7 +6,8 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
-from loadx.scd1.delta import merge_upsert
+from loadx.plan import INSERT, LoadPlan, with_change_type
+from loadx.scd1.delta import merge_upsert, preview_upsert
 from loadx.scd1.transforms import prepare_source, validate_target
 from loadx.summary import summarize
 from loadx.utils.delta import (
@@ -23,7 +24,7 @@ from loadx.utils.writes import create_table
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
 
-    from loadx.summary import LoadSummary
+    from loadx.summary import LoadSummary, RowCounts
 
 logger = logging.getLogger(__name__)
 
@@ -91,22 +92,71 @@ class SCD1Loader:
         """
         started = time.perf_counter()
         table = quote_table(target_table)
+        counts = self._plan(
+            df_src=df_src,
+            target_table=target_table,
+            business_keys=business_keys,
+            date_column=date_column,
+            add_new_columns=add_new_columns,
+        ).write()
+        return summarize(self.spark, table, target_table, counts, started, logger)
+
+    def preview(
+        self,
+        df_src: DataFrame,
+        target_table: str,
+        business_keys: list[str] | str,
+        date_column: str | None = None,
+        add_new_columns: bool = False,
+    ) -> DataFrame:
+        """Return the rows that `load()` would write, without writing anything.
+
+        Takes the same arguments and runs the same checks as `load()`. The column
+        `_change_type` says what happens to each row: `insert` or
+        `update`, with the new values.
+        Unchanged rows are left out. `load()` works the rows out again, so it uses the
+        source as it is then.
+        """
+        return self._plan(
+            df_src=df_src,
+            target_table=target_table,
+            business_keys=business_keys,
+            date_column=date_column,
+            add_new_columns=add_new_columns,
+        ).preview()
+
+    def _plan(
+        self,
+        df_src: DataFrame,
+        target_table: str,
+        business_keys: list[str] | str,
+        date_column: str | None,
+        add_new_columns: bool,
+    ) -> LoadPlan:
+        table = quote_table(target_table)
         keys = [business_keys] if isinstance(business_keys, str) else business_keys
         source = prepare_source(df_src, keys, date_column)
 
-        if self.spark.catalog.tableExists(table):
-            target = self.spark.table(table)
-            added = (
-                new_columns(source.schema, target.columns) if add_new_columns else []
-            )
-            target = with_empty_columns(target, added)
-            validate_same_columns(source.columns, target.columns)
-            validate_target(target, keys)
-            source = fit_to_table(source, target.schema, keys)
+        if not self.spark.catalog.tableExists(table):
+
+            def create() -> RowCounts:
+                logger.info("Creating %s", table)
+                return create_table(self.spark, source, table)
+
+            return LoadPlan(lambda: with_change_type(source, INSERT), create)
+
+        target = self.spark.table(table)
+        added = new_columns(source.schema, target.columns) if add_new_columns else []
+        target = with_empty_columns(target, added)
+        validate_same_columns(source.columns, target.columns)
+        validate_target(target, keys)
+        fitted = fit_to_table(source, target.schema, keys)
+
+        def write() -> RowCounts:
             logger.info("Merging into %s", table)
             add_columns(self.spark, target_table, added)
-            counts = merge_upsert(self.spark, source, target_table, keys, date_column)
-        else:
-            logger.info("Creating %s", table)
-            counts = create_table(self.spark, source, table)
-        return summarize(self.spark, table, target_table, counts, started, logger)
+            return merge_upsert(self.spark, fitted, target_table, keys, date_column)
+
+        return LoadPlan(
+            lambda: preview_upsert(fitted, target, keys, date_column), write
+        )

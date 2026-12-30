@@ -57,6 +57,11 @@ def validate_same_columns(source: list[str], target: list[str]) -> None:
         )
 
 
+def select_columns(df: DataFrame, names: list[str]) -> DataFrame:
+    """Select columns by their literal names, which may contain dots."""
+    return df.select(*(f.col(quote_identifier(name)) for name in names))
+
+
 def new_columns(source: StructType, target: list[str]) -> list[StructField]:
     """Source fields that the target table does not have."""
     fields = [field for field in source.fields if field.name not in target]

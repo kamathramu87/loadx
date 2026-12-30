@@ -13,6 +13,7 @@ from loadx.exceptions import (
     DataValidationError,
     EmptyDataExceptionError,
 )
+from loadx.plan import DELETE, INSERT, LoadPlan, with_change_type
 from loadx.summary import summarize
 from loadx.utils.delta import (
     add_columns,
@@ -22,12 +23,13 @@ from loadx.utils.delta import (
     with_empty_columns,
 )
 from loadx.utils.spark_factory import SparkSessionFactory
+from loadx.utils.types import fit_for_write
 from loadx.utils.writes import create_table, overwrite
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
 
-    from loadx.summary import LoadSummary
+    from loadx.summary import LoadSummary, RowCounts
 
 logger = logging.getLogger(__name__)
 
@@ -78,10 +80,49 @@ class OverwriteLoader:
             EmptyDataExceptionError: When the source is empty
             ConfigurationError: When the table name is invalid or `replace_where`
                 is blank
-            DataValidationError: When source rows do not match `replace_where`, or
-                the source and target columns differ
+            DataValidationError: When source rows do not match `replace_where`, the
+                source and target columns differ, or a value does not fit the type
+                of its target column
         """
         started = time.perf_counter()
+        table = quote_table(target_table)
+        counts = self._plan(
+            df_src=df_src,
+            target_table=target_table,
+            replace_where=replace_where,
+            add_new_columns=add_new_columns,
+        ).write()
+        return summarize(self.spark, table, target_table, counts, started, logger)
+
+    def preview(
+        self,
+        df_src: DataFrame,
+        target_table: str,
+        replace_where: str | None = None,
+        add_new_columns: bool = False,
+    ) -> DataFrame:
+        """Return the rows that `load()` would write, without writing anything.
+
+        Takes the same arguments and runs the same checks as `load()`. The column
+        `_change_type` says what happens to each row: `insert` for
+        source rows and `delete` for the rows they replace.
+        `load()` works the rows out again, so it uses the
+        source as it is then.
+        """
+        return self._plan(
+            df_src=df_src,
+            target_table=target_table,
+            replace_where=replace_where,
+            add_new_columns=add_new_columns,
+        ).preview()
+
+    def _plan(
+        self,
+        df_src: DataFrame,
+        target_table: str,
+        replace_where: str | None,
+        add_new_columns: bool,
+    ) -> LoadPlan:
         table = quote_table(target_table)
         # A blank condition is more likely a mistake than a request to replace it all.
         if replace_where is not None and not replace_where.strip():
@@ -91,21 +132,32 @@ class OverwriteLoader:
         if replace_where is not None:
             _validate_rows_match(df_src, replace_where)
 
-        if self.spark.catalog.tableExists(table):
-            target = self.spark.table(table)
-            added = (
-                new_columns(df_src.schema, target.columns) if add_new_columns else []
+        if not self.spark.catalog.tableExists(table):
+
+            def create() -> RowCounts:
+                logger.info("Creating %s", table)
+                return create_table(self.spark, df_src, table)
+
+            return LoadPlan(lambda: with_change_type(df_src, INSERT), create)
+
+        target = self.spark.table(table)
+        added = new_columns(df_src.schema, target.columns) if add_new_columns else []
+        target = with_empty_columns(target, added)
+        validate_same_columns(df_src.columns, target.columns)
+        rows = fit_for_write(df_src, target.schema)
+
+        def preview() -> DataFrame:
+            replaced = target if replace_where is None else target.filter(replace_where)
+            return with_change_type(replaced, DELETE).unionByName(
+                with_change_type(rows, INSERT)
             )
-            validate_same_columns(
-                df_src.columns, with_empty_columns(target, added).columns
-            )
-            add_columns(self.spark, target_table, added)
+
+        def write() -> RowCounts:
             logger.info("Overwriting %s", table)
-            counts = overwrite(self.spark, df_src, table, replace_where)
-        else:
-            logger.info("Creating %s", table)
-            counts = create_table(self.spark, df_src, table)
-        return summarize(self.spark, table, target_table, counts, started, logger)
+            add_columns(self.spark, target_table, added)
+            return overwrite(self.spark, rows, table, replace_where)
+
+        return LoadPlan(preview, write)
 
 
 def _validate_rows_match(df_src: DataFrame, replace_where: str) -> None:
