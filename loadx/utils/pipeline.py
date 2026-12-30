@@ -436,14 +436,14 @@ class _ConnectBuilder(_QueryBuilder):
         text: str = rows._explain_string(extended=True)
         return text
 
-    def _view(self, name: str) -> ConnectQuery | None:
-        """The temporary view that spark.table() reads, if it is one."""
+    def _view(self, name: str) -> Any:
+        """The plan of the temporary view with this name, if it is one."""
         name = name.lower()
         if name not in self.temporary:
             return None
         if name not in self.recording.views:
             raise _view_from_elsewhere(name)
-        return self._frame(self.recording.views[name])
+        return self._relation(self.recording.views[name])
 
     def _known(self, relation: Any) -> ConnectQuery | None:
         plan_id = relation.common.plan_id

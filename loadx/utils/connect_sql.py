@@ -27,6 +27,7 @@ from loadx.utils.connect_expressions import (
     parts_of,
     plan_id_of,
     reject_metadata,
+    sorts_rows,
     words_of,
 )
 from loadx.utils.delta import quote_identifier as q
@@ -82,13 +83,16 @@ class ConnectQuery:
 
 
 class ConnectConverter:
-    """`known` returns the query for a step that needs no conversion, or None."""
+    """`known` returns the query for a step that needs no conversion, or None.
+
+    `view` returns the plan of a temporary view that the steps made, or None.
+    """
 
     def __init__(
         self,
         schema: Callable[[Any], StructType],
         known: Callable[[Any], ConnectQuery | None],
-        view: Callable[[str], ConnectQuery | None],
+        view: Callable[[str], Any],
     ) -> None:
         self.schema = schema
         self.known = known
@@ -126,8 +130,9 @@ class ConnectConverter:
         name = read.named_table.unparsed_identifier
         parts = parts_of(name)
         if len(parts) == 1:
-            view = self.view(parts[0])
-            if view is not None:
+            plan = self.view(parts[0])
+            if plan is not None:
+                view = self.convert(plan)
                 name = frozenset({(parts[0].lower(),)})
                 columns = [replace(c, qualifiers=name) for c in view.columns]
                 return replace(view, columns=columns)
@@ -283,11 +288,33 @@ class ConnectConverter:
         keys = [c.sql for c in child.columns if c.name.lower() in names]
         if deduplicate.all_columns_as_keys or len(keys) == len(child.columns):
             return _all(child, "", "SELECT DISTINCT")
-        if _is_sorted(deduplicate.input):
+        if self._is_sorted(deduplicate.input):
             raise unsupported(SORTED_DUPLICATES)
         return replace(
             child, text=one_row_per(keys, child.names, child.source), is_name=False
         )
+
+    def _is_sorted(self, relation: Any) -> bool:
+        """Whether a sort decides the order of the rows, through steps that keep it."""
+        while relation is not None:
+            kind = relation.WhichOneof("rel_type")
+            message = getattr(relation, kind)
+            if kind == "sort":
+                return True
+            if kind == "sql":
+                views = filter(None, map(self.view, words_of(message.query)))
+                return sorts_rows(message.query) or any(map(self._is_sorted, views))
+            if kind == "with_relations":
+                used = [message.root, *message.references]
+                return any(map(self._is_sorted, used))
+            if kind == "read":
+                name = message.named_table.unparsed_identifier
+                relation = self.view(name)
+            elif kind in ("aggregate", "deduplicate"):
+                return False
+            else:
+                relation = getattr(message, "input", None)
+        return False
 
     def _aggregate(self, relation: Any, aggregate: Any) -> ConnectQuery:
         if aggregate.group_type != 1:
@@ -505,34 +532,20 @@ def _using(
     return items + [(c.sql, c) for c in both if c.sql not in used]
 
 
-def _is_sorted(relation: Any) -> bool:
-    """Whether a sort decides the order of the rows, through steps that keep it."""
-    while True:
-        kind = relation.WhichOneof("rel_type")
-        message = getattr(relation, kind)
-        if kind == "sql":
-            # Only an ORDER BY of the whole query, which no bracket follows.
-            return bool(re.search(r"(?is)\border\s+by\b[^()]*$", message.query))
-        if kind == "with_relations":
-            relation = message.root
-        elif kind == "sort":
-            return True
-        elif kind in ("aggregate", "deduplicate") or not hasattr(message, "input"):
-            return False
-        else:
-            relation = message.input
-
-
 def _reads_rows(expression: Any, columns: set[str]) -> bool:
     """Whether a total has a function of the rows, as Spark requires for a column."""
-    expression = _unaliased(expression)
-    if expression.WhichOneof("expr_type") == "expression_string":
-        text = expression.expression_string.expression
-        return bool(words_of(text) & columns or re.search(r"(?i)\bcount\s*\(", text))
-    return any(
-        part in str(expression)
+    message = str(_unaliased(expression))
+    if any(
+        part in message
         for part in ("unresolved_attribute", "unresolved_star", 'function_name: "count')
-    )
+    ):
+        return True
+    for text in re.findall(r'\bexpression: "(.*)"', message):
+        named = _ALIASED.fullmatch(text)
+        text = named[1] if named else text
+        if words_of(text) & columns or re.search(r"(?i)\bcount\s*\(", text):
+            return True
+    return False
 
 
 def _fits(value: Any, data_type: DataType) -> bool:

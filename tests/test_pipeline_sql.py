@@ -384,6 +384,17 @@ def table_read_after_a_step_like_it(spark):
     return base().union(spark.table("base_step"))
 
 
+def struct_fields_from_text(spark):
+    left = spark.sql("SELECT 1 AS a").alias("l")
+    joined = left.join(spark.sql("SELECT 2 AS a").alias("r"))
+    fields = f.struct(f.expr("r.a"), f.expr("l.a + 1 AS z"))
+    return joined.select(fields.alias("s"), f.lit(Decimal("1E+12")).cast("string"))
+
+
+def total_of_text(spark):
+    return orders(spark).groupBy().agg(f.sum(f.expr("id + 1")).alias("v"))
+
+
 def replaced_columns(spark):
     rows = people(spark).withColumns(
         {"ID": f.col("id") * 10, "name": f.concat("name", f.col("id").cast("string"))}
@@ -405,6 +416,8 @@ PIPELINES = [
     stars,
     text_beside_operators,
     decimal_constants,
+    struct_fields_from_text,
+    total_of_text,
     table_read_after_a_step_like_it,
     cleaned,
     missing_columns,
@@ -525,6 +538,19 @@ def table_from_elsewhere(spark):
     return spark.table("from_elsewhere")
 
 
+def lambda_beside_a_column_like_it(spark):
+    """A repeated column x is called x_2 in SQL, like variables of a lambda."""
+    left = spark.sql("SELECT 1 AS x, array(1, 2) AS xs").alias("l")
+    joined = left.join(spark.sql("SELECT 10 AS x").alias("r"))
+    several = [f.transform("xs", lambda x: x + f.col("r.x")) for _ in range(4)]
+    return joined.select(*(c.alias(f"v{i}") for i, c in enumerate(several)))
+
+
+def sorted_window(spark):
+    text = "SELECT *, max(day) OVER (PARTITION BY id ORDER BY (day)) AS m FROM steps.orders"
+    return spark.sql(text).dropDuplicates(["id", "m", "day", "amount"])
+
+
 def options_left_out(spark):
     options = {"ignoreNullFields": "false"}
     return people(spark).select(f.to_json(f.struct("id"), options).alias("v"))
@@ -547,6 +573,27 @@ def sorted_duplicates_further_down(spark):
     newest = spark.sql("SELECT * FROM steps.orders ORDER BY day DESC")
     renamed = newest.limit(3).withColumnRenamed("tags", "t").fillna(0)
     return renamed.dropDuplicates(["id"])
+
+
+def sorted_text_with_brackets(spark):
+    text = "SELECT * FROM steps.orders ORDER BY coalesce(amount, id) DESC"
+    return spark.sql(text).dropDuplicates(["id"])
+
+
+def sorted_view(spark):
+    orders(spark).orderBy("day").createOrReplaceTempView("totals")
+    return spark.table("totals").dropDuplicates(["id"])
+
+
+def table_in_text(spark):
+    spark.sql("SELECT 1 AS id").createOrReplaceTempView("totals")
+    return people(spark).filter(
+        "id IN (TABLE totals) OR id IN (SELECT (id) FROM totals)"
+    )
+
+
+def named_constant_total(spark):
+    return people(spark).groupBy().agg(f.expr("1 AS id"))
 
 
 def changed_schema_of_a_view(spark):
@@ -607,6 +654,10 @@ def is_connect(spark):
     return not hasattr(spark, "_jsparkSession")
 
 
+def test_sort_of_a_window_is_allowed(spark):
+    test_query_gives_the_same_rows(spark, sorted_window)
+
+
 def test_replaced_view(spark):
     """Classic Spark reads the first view here, and Spark Connect the last one."""
     if not is_connect(spark):
@@ -618,7 +669,9 @@ def test_replaced_view(spark):
         to_query(rows, recording)
 
 
-@pytest.mark.parametrize("pipeline", [lambda_function, options_left_out])
+@pytest.mark.parametrize(
+    "pipeline", [lambda_function, lambda_beside_a_column_like_it, options_left_out]
+)
 def test_connect_keeps_lambdas_and_options(spark, pipeline):
     if not is_connect(spark):
         pytest.skip("Classic Spark leaves these out of its SQL")
@@ -643,6 +696,10 @@ def test_connect_keeps_lambdas_and_options(spark, pipeline):
         (sorted_duplicates_further_down, "depends on partitions"),
         (changed_schema_of_a_view, "current schema"),
         (subquery_in_text, "cannot turn"),
+        (table_in_text, "cannot turn"),
+        (sorted_text_with_brackets, "depends on partitions"),
+        (sorted_view, "depends on partitions"),
+        (named_constant_total, "without an aggregate"),
         (constant_total_in_text, "without an aggregate"),
         (changed_schema, "current schema"),
         (changed_settings, "changes Spark settings"),

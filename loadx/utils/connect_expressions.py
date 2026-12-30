@@ -104,6 +104,20 @@ def reject_metadata(attribute: Any) -> None:
         raise unsupported(f"the metadata column {attribute.unparsed_identifier}")
 
 
+def sorts_rows(sql: str) -> bool:
+    """Whether a query has an ORDER BY other than that of a window or an aggregate."""
+    code = _NAMES.sub(lambda m: m[0] if m["name"] else " " * len(m[0]), sql)
+    for match in re.finditer(r"(?i)\border\s+by\b", code):
+        depth, position = 0, match.start() - 1
+        while position >= 0 and depth <= 0:
+            depth += {"(": 1, ")": -1}.get(code[position], 0)
+            position -= 1
+        before = code[: position + 1] if depth > 0 else ""
+        if not re.search(r"(?i)\b(over|within\s+group)\s*$", before):
+            return True
+    return False
+
+
 def words_of(sql: str) -> set[str]:
     """Names in the text that are not functions, strings or comments."""
     return {
@@ -173,7 +187,8 @@ def literal(value: Any) -> str:
         # Older clients always send (10, 0), which the server then widens to fit.
         digits = Decimal(content.value).as_tuple()
         scale = max(content.scale, -int(digits.exponent))
-        size = f"{max(content.precision, len(digits.digits), scale)}, {scale}"
+        length = len(digits.digits) + max(int(digits.exponent), 0)
+        size = f"{max(content.precision, length, scale)}, {scale}"
         return f"CAST({string(content.value)} AS DECIMAL({size}))"
     return _moment(kind, content)
 
@@ -209,10 +224,11 @@ class ExpressionConverter:
     """Expressions over `columns`, the output of the query below them."""
 
     def __init__(
-        self, columns: Sequence[Column], variables: frozenset[str] = frozenset()
+        self, columns: Sequence[Column], variables: dict[str, str] | None = None
     ) -> None:
         self.columns = columns
-        self.variables = variables
+        # Names of lambda variables in the plan and in the SQL.
+        self.variables = variables or {}
 
     def convert(self, expression: Any) -> str:
         kind = expression.WhichOneof("expr_type")
@@ -247,10 +263,12 @@ class ExpressionConverter:
 
         def rename(match: re.Match[str]) -> str:
             name = match["name"]
+            word = (name or "").upper()
+            after_bracket = sql[: match.start()].rstrip().endswith("(")
+            if word == "SELECT" or (word in ("TABLE", "VALUES") and after_bracket):
+                raise unsupported("a subquery in the text of an expression")
             if name is None or match["call"]:
                 return match[0]
-            if name.upper() == "SELECT":
-                raise unsupported("a subquery in the text of an expression")
             parts = [part.lower() for part in parts_of(name)]
             is_column = any(c.name.lower() == parts[0] for c in self.columns)
             is_qualified = any(
@@ -311,13 +329,20 @@ class ExpressionConverter:
 
     def _field(self, argument: Any) -> str:
         """An argument that gives a struct field its name."""
-        sql = self.convert(argument)
-        if argument.WhichOneof("expr_type") != "unresolved_attribute":
-            return sql
-        attribute = argument.unresolved_attribute
-        column, fields = find(
-            attribute.unparsed_identifier, self.columns, plan_id_of(attribute)
-        )
+        kind = argument.WhichOneof("expr_type")
+        if kind == "expression_string":
+            given, plan_id = argument.expression_string.expression.strip(), None
+            named = _NAMES.fullmatch(given)
+            if not named or not named["name"]:
+                # Without brackets, as it can have a name of its own.
+                return self.text(given) + ("\n" if "--" in given else "")
+        elif kind == "unresolved_attribute":
+            attribute = argument.unresolved_attribute
+            given, plan_id = attribute.unparsed_identifier, plan_id_of(attribute)
+        else:
+            return self.convert(argument)
+        column, fields = find(given, self.columns, plan_id)
+        sql = ".".join([column.sql, *map(q, fields)])
         name = q(fields[-1] if fields else column.name)
         return sql if sql == name else f"{sql} AS {name}"
 
@@ -354,19 +379,29 @@ class ExpressionConverter:
         return f"{self.convert(extract.child)}[{self.convert(extract.extraction)}]"
 
     def _lambda_function(self, function: Any) -> str:
-        names = ["_".join(v.name_parts) for v in function.arguments]
-        if {n.lower() for n in names} & {c.name.lower() for c in self.columns}:
-            raise unsupported("a lambda with a variable named like a column")
-        inner = ExpressionConverter(self.columns, self.variables | set(names))
-        body = inner.convert(function.function)
-        variables = names[0] if len(names) == 1 else f"({', '.join(names)})"
-        return f"{variables} -> {body}"
+        taken = {
+            name.lower() for c in self.columns for name in (c.name, *parts_of(c.sql))
+        }
+        taken |= {name.lower() for name in self.variables.values()}
+        variables = dict(self.variables)
+        names = []
+        for variable in function.arguments:
+            given = name = "_".join(variable.name_parts)
+            while name.lower() in taken:  # It would hide the column.
+                name += "_"
+            taken.add(name.lower())
+            variables[given] = name
+            names.append(name)
+        body = ExpressionConverter(self.columns, variables).convert(function.function)
+        left = names[0] if len(names) == 1 else f"({', '.join(names)})"
+        return f"{left} -> {body}"
 
     def _unresolved_named_lambda_variable(self, variable: Any) -> str:
         for size in range(len(variable.name_parts), 0, -1):
             name = "_".join(variable.name_parts[:size])
             if name in self.variables:
-                return ".".join([name, *map(q, variable.name_parts[size:])])
+                fields = map(q, variable.name_parts[size:])
+                return ".".join([self.variables[name], *fields])
         raise unsupported("this lambda")
 
     def _window(self, window: Any) -> str:
