@@ -56,6 +56,15 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # Maven Central refuses some downloads when every job asks for the jars at once.
+      - name: Cache the Delta jars
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.ivy2
+            ~/.ivy2.5.2
+          key: delta-jars-spark${{ matrix.target.spark }}-${{ hashFiles('uv.lock') }}
+
       - name: Install uv
         uses: astral-sh/setup-uv@v7
 
