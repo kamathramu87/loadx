@@ -108,6 +108,41 @@ def test_last_file_can_be_a_plain_query(spark, write, last):
     assert rows(loadx.run_sql_files(spark, [str(file) for file in files])) == [(2,)]
 
 
+def test_plain_files_are_read_by_their_name(spark, tmp_path):
+    texts = {
+        "01_Paid.sql": "-- the stale view must not win\nSELECT 7 AS id, 2 AS amount;",
+        "2-doubled.sql": "SELECT id, amount * 2 AS amount FROM paid",
+        "03_named.sql": "CREATE TEMP VIEW other AS SELECT * FROM doubled",
+        "04_last-step.sql": "SELECT id, amount FROM other",
+    }
+    for name, text in texts.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+
+    files = [tmp_path / name for name in texts]
+
+    assert rows(loadx.run_sql_files(spark, files)) == [(7, 4)]
+    assert rows(loadx.run_sql_files(spark, files[:2])) == [(7, 4)]
+
+
+@pytest.mark.parametrize("name", ["01.sql", "02_.sql", "my-step.sql", "a b.sql"])
+def test_plain_file_needs_a_usable_name(spark, tmp_path, write, name):
+    (tmp_path / name).write_text("SELECT 1 AS x", encoding="utf-8")
+
+    with pytest.raises(ConfigurationError, match="needs a name that later files"):
+        loadx.run_sql_files(spark, [tmp_path / name, *write("SELECT 1")])
+
+
+def test_plain_files_cannot_share_a_name(spark, tmp_path):
+    files = [tmp_path / name for name in ("1_a.sql", "2_A.sql", "3_a.sql")]
+    for file in files:
+        file.write_text("SELECT 1 AS x", encoding="utf-8")
+
+    # The last file is not read by name, so its own name does not matter.
+    assert rows(loadx.run_sql_files(spark, files[::2])) == [(1,)]
+    with pytest.raises(ConfigurationError, match="Give each file its own name"):
+        loadx.run_sql_files(spark, files)
+
+
 def test_view_can_have_the_name_of_the_table_it_reads(spark, write):
     spark.sql("CREATE OR REPLACE TABLE flow_people USING delta AS SELECT 1 AS id")
     try:
@@ -202,9 +237,7 @@ def test_rejects_wrong_lists_of_files(spark, write):
         loadx.run_sql_files(spark, [])
     with pytest.raises(ConfigurationError, match="not one path"):
         loadx.run_sql_files(spark, "sql/a.sql")
-    with pytest.raises(ConfigurationError, match="Only the last file"):
-        loadx.run_sql_files(spark, write("SELECT 1", view.format("a")))
-    with pytest.raises(ConfigurationError, match="creates the view 'A' again"):
+    with pytest.raises(ConfigurationError, match="has the name 'A', which"):
         loadx.run_sql_files(spark, write(view.format("a"), view.format("A")))
     with pytest.raises(FileNotFoundError):
         loadx.run_sql_files(spark, ["missing.sql"])

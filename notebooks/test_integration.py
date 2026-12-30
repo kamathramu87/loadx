@@ -509,27 +509,27 @@ def test_pipeline_as_sql(new_table, execute):
 
 
 def test_sql_files(new_table, execute):
-    """Files of temporary views must load, with parameters, also as a script."""
+    """SQL files that read each other must load, with parameters, also as a script."""
     orders = new_table()
     spark.sql(
         f"CREATE TABLE {quote_table(orders)} AS SELECT * FROM VALUES "  # noqa: S608 -- test data
         "(1, 60, DATE '2024-01-01'), (1, 60, DATE '2024-01-02'), "
         "(2, 5, DATE '2024-01-01') AS t(id, amount, day)"
     ).collect()
-    texts = [
-        "CREATE OR REPLACE TEMP VIEW paid AS\n"
-        f"SELECT id, amount FROM {quote_table(orders)} WHERE day <= :run_date;",
-        "CREATE OR REPLACE TEMP VIEW spent AS\n"
+    texts = {
+        "01_paid": f"SELECT id, amount FROM {quote_table(orders)} "  # noqa: S608 -- test data
+        "WHERE day <= :run_date;",
+        "02_spent_by_id": "CREATE OR REPLACE TEMP VIEW spent AS\n"
         "SELECT id, sum(amount) AS spent FROM paid GROUP BY id -- end",
-        "SELECT id, IF(spent >= 100, 'gold', 'standard') AS tier, "
+        "03_tiers": "SELECT id, IF(spent >= 100, 'gold', 'standard') AS tier, "
         ":run_date AS snapshot_date FROM spent",
-    ]
+    }
     # Another table's view of the same name, which must not be read.
     spark.sql("CREATE OR REPLACE TEMP VIEW paid AS SELECT 9 AS id, 1 AS amount")
 
     with TemporaryDirectory() as folder:
-        files = [Path(folder, f"{number}.sql") for number in range(len(texts))]
-        for file, text in zip(files, texts, strict=True):
+        files = [Path(folder, f"{name}.sql") for name in texts]
+        for file, text in zip(files, texts.values(), strict=True):
             file.write_text(text)
 
         def declare():

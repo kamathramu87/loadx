@@ -101,4 +101,5 @@ leaves in place. Merges into an existing table do not report `version`.
 
     loadx reads the table before it merges, so two loads running at once can conflict.
 
-You can also [declare a table](declare.md) with its key and strategy on a function.
+You can also [declare a table](declare.md) with its key and strategy on a function. That function can
+[join several steps](../guides/steps.md) or [run your SQL files](../guides/sql-files.md).

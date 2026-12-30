@@ -65,7 +65,8 @@ result as a table and read that:
 - Random numbers
 - `rollup`, `cube` and `unpivot`
 - On a dedicated cluster: functions that take a `lambda`, and options of `to_json()` and `from_json()`
-- Commands such as `INSERT`, and changes to Spark settings between steps
+- Commands such as `INSERT` or `CREATE TEMP VIEW`, and changes to Spark settings between steps. For SQL
+  files that create temporary views, use [`run_sql_files()`](sql-files.md)
 - Temporary views created outside the table's function
 - Subqueries inside `expr()` or `filter()` text
 - `sortWithinPartitions()`, and `dropDuplicates()` on some columns after a sort. Use `row_number()` to choose a row
