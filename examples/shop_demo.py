@@ -10,7 +10,7 @@
 
 # COMMAND ----------
 
-# MAGIC %pip install --no-deps loadx==0.6.0
+# MAGIC %pip install --no-deps loadx==0.7.0
 
 # COMMAND ----------
 
