@@ -13,10 +13,6 @@ The script holds [every step](steps.md) of the table's function, in SQL or PySpa
 It works for every `write_strategy` and writes the same table as `dim_customer.load(run_date)`.
 Nothing is written until you run it.
 
-!!! note "Not in version 0.5.0"
-
-    `Table.generate_sql()` comes with the next release.
-
 ## What the script looks like
 
 Each step becomes a named query. For the table in [build a table in steps](steps.md):
