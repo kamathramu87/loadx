@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from uuid import uuid4
 
 import pytest
 from delta import configure_spark_with_delta_pip
 from filelock import FileLock
+from pyspark.errors import PySparkRuntimeError
 from pyspark.sql import SparkSession
 from pyspark.sql.types import (
     BooleanType,
@@ -15,6 +17,16 @@ from pyspark.sql.types import (
     StructType,
     TimestampType,
 )
+
+
+def start(builder):
+    """Start Spark, which downloads the Delta jars. Maven Central fails at times."""
+    for seconds in (10, 30):
+        try:
+            return builder.getOrCreate()
+        except PySparkRuntimeError:  # Java stopped, for example without the jars
+            time.sleep(seconds)
+    return builder.getOrCreate()
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -38,7 +50,7 @@ def spark(tmp_path_factory, worker_id):
     )
     builder = configure_spark_with_delta_pip(builder)
     if worker_id == "master":  # not running in parallel
-        return builder.getOrCreate()
+        return start(builder)
 
     # Starting Spark downloads the Delta jars into a shared cache, which must not
     # happen twice at once. After the first worker, the others can start together.
@@ -46,7 +58,7 @@ def spark(tmp_path_factory, worker_id):
     downloaded = shared / "delta-jars-downloaded"
     with FileLock(shared / "delta-jars.lock"):
         if not downloaded.exists():
-            session = builder.getOrCreate()
+            session = start(builder)
             downloaded.touch()
             return session
     return builder.getOrCreate()
