@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import os
 import time
 from datetime import datetime
 from uuid import uuid4
 
+import pyspark
 import pytest
 from delta import configure_spark_with_delta_pip
 from filelock import FileLock
@@ -33,9 +35,15 @@ def start(builder):
 def spark(tmp_path_factory, worker_id):
     # Delta settings are static, so this must be the first session created: autouse
     # keeps tests that call SCD2Loader() directly from creating a plain one.
+    # Set for the tests that also run on Spark Connect, as in `make test-connect`.
+    remote = os.environ.get("LOADX_TEST_REMOTE")
     builder = (
-        SparkSession.builder.master("local[1]")
-        .config("spark.port.maxRetries", "1000")
+        SparkSession.builder.remote(remote)
+        if remote
+        else SparkSession.builder.master("local[1]")
+    )
+    builder = (
+        builder.config("spark.port.maxRetries", "1000")
         .config("spark.sql.shuffle.partitions", "1")
         .config("spark.ui.enabled", "false")
         .config("spark.databricks.delta.snapshotPartitions", "1")
@@ -48,7 +56,10 @@ def spark(tmp_path_factory, worker_id):
             "org.apache.spark.sql.delta.catalog.DeltaCatalog",
         )
     )
-    builder = configure_spark_with_delta_pip(builder)
+    # PySpark 4 comes with the server of Spark Connect.
+    server = f"org.apache.spark:spark-connect_2.12:{pyspark.__version__}"
+    extra = [server] if remote and pyspark.__version__ < "4" else []
+    builder = configure_spark_with_delta_pip(builder, extra)
     if worker_id == "master":  # not running in parallel
         return start(builder)
 

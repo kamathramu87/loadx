@@ -64,4 +64,4 @@ Not sure? See [choose a strategy](load/index.md).
   [append](load/append.md) adds the rows again.
 - **Bad data stops early.** Null keys, conflicting rows and late snapshots raise an error
   before any row is written.
-- **No Python needed to run it.** loadx can [write the SCD2 load as SQL](guides/generate-sql.md).
+- **No Python needed to run it.** loadx can [write a load as SQL](guides/generate-sql.md).

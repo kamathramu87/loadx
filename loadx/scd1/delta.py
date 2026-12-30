@@ -31,7 +31,7 @@ def merge_upsert(
     stored row are skipped; a stored row without a date counts as oldest.
     """
     columns = [quote_identifier(c) for c in source.columns]
-    condition, is_changed = _conditions(source.columns, business_keys, date_column)
+    condition, is_changed = conditions(source.columns, business_keys, date_column)
     update = ""
     if is_changed is not None:
         keys = [quote_identifier(c) for c in business_keys]
@@ -61,7 +61,7 @@ def preview_upsert(
     date_column: str | None = None,
 ) -> DataFrame:
     """The rows that `merge_upsert` would update or insert."""
-    condition, is_changed = _conditions(source.columns, business_keys, date_column)
+    condition, is_changed = conditions(source.columns, business_keys, date_column)
     is_new = f.expr(f"t.{quote_identifier(business_keys[0])} IS NULL")
     # A join on aliases, because Spark Connect reads a temporary view only later on.
     joined = source.alias("s").join(target.alias("t"), f.expr(condition), "left")
@@ -73,7 +73,7 @@ def preview_upsert(
     )
 
 
-def _conditions(
+def conditions(
     columns: list[str], business_keys: list[str], date_column: str | None
 ) -> tuple[str, str | None]:
     """When rows t and s have the same key, and when s then replaces t, if ever."""

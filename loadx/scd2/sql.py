@@ -6,7 +6,6 @@ The script gives the same table as `SCD2Loader.load()`. Reserved column names fr
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import UTC
 from typing import TYPE_CHECKING
 
@@ -31,6 +30,14 @@ from loadx.scd2.config import (
 )
 from loadx.utils.delta import quote_identifier as q
 from loadx.utils.delta import quote_table
+from loadx.utils.sql import (
+    OTHER_TYPES_MESSAGE,
+    LoadSql,
+    other_types,
+    status,
+    string,
+    type_columns,
+)
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -38,33 +45,17 @@ if TYPE_CHECKING:
     from loadx.scd2.config import SCD2ColumnNames
 
 
-@dataclass(frozen=True)
-class SCD2Sql:
-    """The SQL of one SCD2 load. `str()` gives the complete load script.
+class SCD2Sql(LoadSql):
+    """The SQL of one SCD2 load.
 
-    Attributes:
-        create_table: Creates the target Delta table, empty, if it is missing.
-        merge: Checks the data and writes the changes in one atomic MERGE.
-        preview: Read-only query with the same checks. Returns the rows that merge
-            would write: `upsert_flag` is `I` for a new version and `U` for an
-            existing version that it closes. The target table must exist.
+    In `preview`, `upsert_flag` is `I` for a new version and `U` for an existing
+    version that the load closes.
     """
 
-    create_table: str
-    merge: str
-    preview: str
-
     @property
-    def statements(self) -> list[str]:
-        """The load statements in the order they must run."""
-        return [self.create_table, self.merge]
-
-    def __str__(self) -> str:
-        return (
-            f"-- 1. Create the target table if it is missing\n{self.create_table};\n\n"
-            "-- 2. Check the data, then close, insert and update versions\n"
-            f"{self.merge};"
-        )
+    def merge(self) -> str:
+        """The same statement as `write`."""
+        return self.write
 
 
 def generate_scd2_sql(
@@ -129,6 +120,11 @@ def generate_scd2_sql(
         validity_end=validity_end,
     )
     t.validate_config(config)
+    validate_script_columns(columns, config)
+    return SqlBuilder(source_table, target_table, columns, config).build()
+
+
+def validate_script_columns(columns: list[str], config: SCD2Config) -> None:
     t.validate_required_columns(columns, config.business_keys, config.date_column)
     t.validate_column_names(columns, config)
     reserved = [c for c in columns if c.lower() in SQL_COLUMNS]
@@ -139,11 +135,6 @@ def generate_scd2_sql(
     duplicates = sorted({c for c in columns if columns.count(c) > 1})
     if duplicates:
         raise ConfigurationError(f"Duplicate columns: {duplicates}")
-    return _SqlBuilder(source_table, target_table, columns, config).build()
-
-
-def _string(value: str) -> str:
-    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
 def _open_end(value: datetime | None) -> str:
@@ -152,19 +143,10 @@ def _open_end(value: datetime | None) -> str:
         return "CAST(NULL AS TIMESTAMP_LTZ)"
     if getattr(value, "tzinfo", None) is not None:
         value = value.astimezone(UTC)
-    return f"CAST({_string(str(value))} AS TIMESTAMP_LTZ)"
+    return f"CAST({string(str(value))} AS TIMESTAMP_LTZ)"
 
 
-def _comparable_type(name: str) -> str:
-    """SQL for a type name that is equal for types whose values have equal hashes.
-
-    The script cannot convert columns, as it is written without knowing their types.
-    """
-    integer = f"regexp_replace({name}, '^(tinyint|smallint|int|bigint)$', 'integer')"
-    return f"regexp_replace({integer}, '^decimal.[0-9]+', 'decimal')"
-
-
-class _SqlBuilder:
+class SqlBuilder:
     def __init__(
         self,
         source_table: str,
@@ -196,7 +178,7 @@ class _SqlBuilder:
         changes = self._changes_query()
         return SCD2Sql(
             create_table=self._create_table(),
-            merge=self._merge(changes),
+            write=self._merge(changes),
             preview=f"{changes}\nORDER BY {self.keys}, {self.valid_from}",
         )
 
@@ -249,23 +231,9 @@ WHERE false"""  # noqa: S608 -- all identifiers are quoted
         Bad data raises an error there. Filtering on the result also means that no
         rows could reach the merge if an engine skipped the error.
         """
-        has_null = " OR ".join(
-            f"{q(c)} IS NULL"
-            for c in [*self.config.business_keys, self.config.date_column]
-        )
-        date = self.config.date_column
+        typed = [c for c in self.columns if c != self.config.date_column]
         failures = [
-            ("source_rows = 0", "Source is empty"),
-            (
-                "date_type NOT IN ('date', 'timestamp', 'timestamp_ntz') AND date_type NOT LIKE 'string%'",
-                f"{date} must be a date, timestamp, timestamp_ntz or string",
-            ),
-            ("null_rows > 0", f"Source has nulls in business keys or {date}"),
-            ("bad_dates > 0", f"{date} has values that are not timestamps"),
-            (
-                "conflicts > 0",
-                f"Source has different rows for the same business key and {date}",
-            ),
+            *self._source_failures(),
             *self._validity_type_failures(),
             (
                 "target_rows > 0 AND last_valid_from IS NULL",
@@ -279,23 +247,14 @@ WHERE false"""  # noqa: S608 -- all identifiers are quoted
                 "duplicated > 0",
                 "Target has more than one active row for a business key",
             ),
-            (
-                f"exists(zip_with(source_types, target_types, (s, t) -> s <> 'void' "
-                f"AND {_comparable_type('s')} <> {_comparable_type('t')}), x -> x)",
-                "Source columns have other types than the target, or struct fields in "
-                "another order. Cast them in the source",
-            ),
+            (other_types("source_types", "target_types"), OTHER_TYPES_MESSAGE),
             (
                 "same_end = 0 AND other_end > 0",
-                "Versions in the target do not end the way validity_end "
-                f"'{self.config.validity_end.value}' says",
+                f"Versions in the target do not end the way validity_end '{self.config.validity_end.value}' says",
             ),
-            ("latest_snapshot < last_snapshot", "Source is older than the target"),
-            (
-                "changed_rows > 0",
-                f"Source has other rows than the target for a {date} that was already loaded",
-            ),
+            *self._date_order_failures(),
         ]
+        types = ",\n".join(type_columns(self.source, self.target, typed))
         step = -1 if self.is_inclusive else 1
         # loadx_history has timestamps only, but the default reads the target itself.
         by_days = (
@@ -306,29 +265,7 @@ WHERE false"""  # noqa: S608 -- all identifiers are quoted
         deleted = (
             f"coalesce({q(self.names.delete_flag)}, false)" if self.is_full else "false"
         )
-        cases = "\n".join(
-            f"    WHEN {condition} THEN raise_error({_string('loadx: ' + message)})"
-            for condition, message in failures
-        )
-        return f"""{self._history()}loadx_source_stats AS (
-  SELECT
-    count(*) AS source_rows,
-    max(typeof({self.date})) AS date_type,
-    count_if({has_null}) AS null_rows,
-    count_if({self.date} IS NOT NULL AND {self._parsed_date} IS NULL) AS bad_dates,
-    count_if({self._parsed_date} <> date_trunc('DAY', {self._parsed_date})) AS times_of_day,
-    count_if({self._parsed_date} <> date_trunc('SECOND', {self._parsed_date})) AS fractions,
-    max({self._parsed_date}) AS latest_snapshot
-  FROM {self.source}
-),
-loadx_conflicts AS (
-  SELECT count(*) AS conflicts FROM (
-    SELECT {self.keys}, {self.date}
-    FROM (SELECT DISTINCT {self._column_list(self._parsed_date)} FROM {self.source})
-    GROUP BY {self.keys}, {self.date}
-    HAVING count(*) > 1
-  )
-),
+        return f"""{self._history()}{self._source_steps()},
 loadx_target AS (
   {self._bounds},
     count(*) AS target_rows,
@@ -360,21 +297,11 @@ loadx_target_versions AS (
   )
 ),
 {self._resent()},
-loadx_source_columns AS (
-  SELECT {self._types} AS source_types
-  FROM (SELECT 1 AS loadx_one) LEFT JOIN {self.source} ON false
-),
-loadx_target_columns AS (
-  SELECT {self._types} AS target_types
-  FROM (SELECT 1 AS loadx_one) LEFT JOIN {self.target} ON false
-),
+{types},
 loadx_checks AS (
-  SELECT last_valid_from, last_snapshot, CASE
-{cases}
-    ELSE 'ok'
-  END AS status
+  SELECT last_valid_from, last_snapshot, {status(failures)} AS status
   FROM loadx_source_stats
-  CROSS JOIN loadx_conflicts
+  CROSS JOIN loadx_conflict_stats
   CROSS JOIN loadx_target
   CROSS JOIN loadx_target_types
   CROSS JOIN loadx_target_versions
@@ -386,13 +313,62 @@ loadx_bounds AS (
   SELECT last_valid_from, last_snapshot FROM loadx_checks WHERE status = 'ok'
 )"""  # noqa: S608 -- all identifiers are quoted
 
-    @property
-    def _types(self) -> str:
-        """Column types as an array. Joined on false, a table without rows has them too."""
-        types = ", ".join(
-            f"typeof({q(c)})" for c in self.columns if c != self.config.date_column
+    def _source_steps(self) -> str:
+        """CTEs with one row each, holding the values for `_source_failures`."""
+        has_null = " OR ".join(
+            f"{q(c)} IS NULL"
+            for c in [*self.config.business_keys, self.config.date_column]
         )
-        return f"array({types})"
+        return f"""loadx_source_stats AS (
+  SELECT
+    count(*) AS source_rows,
+    max(typeof({self.date})) AS date_type,
+    count_if({has_null}) AS null_rows,
+    count_if({self.date} IS NOT NULL AND {self._parsed_date} IS NULL) AS bad_dates,
+    count_if({self._parsed_date} <> date_trunc('DAY', {self._parsed_date})) AS times_of_day,
+    count_if({self._parsed_date} <> date_trunc('SECOND', {self._parsed_date})) AS fractions,
+    max({self._parsed_date}) AS latest_snapshot
+  FROM {self.source}
+),
+loadx_conflict_stats AS (
+  SELECT count(*) AS conflicts FROM (
+    SELECT {self.keys}, {self.date}
+    FROM (SELECT DISTINCT {self._column_list(self._parsed_date)} FROM {self.source})
+    GROUP BY {self.keys}, {self.date}
+    HAVING count(*) > 1
+  )
+)"""  # noqa: S608 -- all identifiers are quoted
+
+    def _date_failures(self) -> list[tuple[str, str]]:
+        date = self.config.date_column
+        return [
+            (
+                "date_type NOT IN ('date', 'timestamp', 'timestamp_ntz') AND date_type NOT LIKE 'string%'",
+                f"{date} must be a date, timestamp, timestamp_ntz or string",
+            ),
+            ("bad_dates > 0", f"{date} has values that are not timestamps"),
+        ]
+
+    def _source_failures(self) -> list[tuple[str, str]]:
+        date = self.config.date_column
+        return [
+            ("source_rows = 0", "Source is empty"),
+            ("null_rows > 0", f"Source has nulls in business keys or {date}"),
+            *self._date_failures(),
+            (
+                "conflicts > 0",
+                f"Source has different rows for the same business key and {date}",
+            ),
+        ]
+
+    def _date_order_failures(self) -> list[tuple[str, str]]:
+        return [
+            ("latest_snapshot < last_snapshot", "Source is older than the target"),
+            (
+                "changed_rows > 0",
+                f"Source has other rows than the target for a {self.config.date_column} that was already loaded",
+            ),
+        ]
 
     def _resent(self) -> str:
         """Counts keys that differ from the target on the date of its newest version.
@@ -440,16 +416,14 @@ loadx_bounds AS (
             failures.append(
                 (
                     f"from_type NOT IN {wanted} OR until_type NOT IN {wanted}",
-                    f"Target has another type than {self.config.validity_type.value} "
-                    f"in {types}",
+                    f"Target has another type than {self.config.validity_type.value} in {types}",
                 )
             )
         else:
             failures.append(
                 (
                     "times_of_day > 0 AND (from_type = 'date' OR until_type = 'date')",
-                    f"{self.config.date_column} has a time of day, but the target "
-                    f"stores dates in {types}",
+                    f"{self.config.date_column} has a time of day, but the target stores dates in {types}",
                 )
             )
         return failures
@@ -601,9 +575,8 @@ SELECT
   {select}
 FROM loadx_output"""  # noqa: S608 -- all identifiers are quoted
 
-    def _changes_query(self) -> str:
-        """The rows to write, used by both the merge and the preview."""
-        row_hash = q(self.names.row_hash)
+    def _events(self) -> str:
+        """CTEs ending in loadx_events, the rows from which the versions follow."""
         source_columns = ", ".join(f"s.{q(c)}" for c in self.columns)
         target_columns = ", ".join(
             (
@@ -613,14 +586,7 @@ FROM loadx_output"""  # noqa: S608 -- all identifiers are quoted
             )
             for c in self.columns
         )
-        by_key = f"PARTITION BY {self.keys} ORDER BY {self.date}"
-        row_number = (
-            f",\n    row_number() OVER (PARTITION BY {self.keys} ORDER BY {self.date} DESC) AS {COL_ROW_NUM}"
-            if self.config.enable_latest_record_flag
-            else ""
-        )
-        return f"""WITH {self._checks()},
-loadx_source AS (
+        return f"""loadx_source AS (
   SELECT DISTINCT {self._column_list(self._parsed_date)}
   FROM {self.source}
 ),
@@ -640,7 +606,19 @@ loadx_rows AS (
   CROSS JOIN loadx_bounds AS b
   WHERE t.{self.is_active}
 ),
-{self._deletions()},
+{self._deletions()}"""  # noqa: S608 -- all identifiers are quoted
+
+    def _changes_query(self) -> str:
+        """The rows to write, used by both the merge and the preview."""
+        row_hash = q(self.names.row_hash)
+        by_key = f"PARTITION BY {self.keys} ORDER BY {self.date}"
+        row_number = (
+            f",\n    row_number() OVER (PARTITION BY {self.keys} ORDER BY {self.date} DESC) AS {COL_ROW_NUM}"
+            if self.config.enable_latest_record_flag
+            else ""
+        )
+        return f"""WITH {self._checks()},
+{self._events()},
 loadx_hashed AS (
   SELECT
     *,
