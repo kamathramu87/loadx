@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING
 
 import pyspark.sql.functions as f
@@ -12,6 +13,7 @@ from loadx.exceptions import (
     DataValidationError,
     EmptyDataExceptionError,
 )
+from loadx.summary import summarize
 from loadx.utils.delta import (
     add_columns,
     new_columns,
@@ -20,9 +22,12 @@ from loadx.utils.delta import (
     with_empty_columns,
 )
 from loadx.utils.spark_factory import SparkSessionFactory
+from loadx.utils.writes import create_table, overwrite
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
+
+    from loadx.summary import LoadSummary
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +44,8 @@ class OverwriteLoader:
         target_table: str,
         replace_where: str | None = None,
         add_new_columns: bool = False,
-    ) -> DataFrame:
-        """Replace all rows, or the rows matching a condition, and return the table.
+    ) -> LoadSummary:
+        """Replace all rows, or the rows matching a condition.
 
         Creates the table if it is missing. The replacement is atomic: readers see
         either the old rows or the new ones. Source rows are written as they are,
@@ -67,7 +72,7 @@ class OverwriteLoader:
                 their types never change.
 
         Returns:
-            The complete persisted table
+            What the load wrote, with the complete table in `table`
 
         Raises:
             EmptyDataExceptionError: When the source is empty
@@ -76,6 +81,7 @@ class OverwriteLoader:
             DataValidationError: When source rows do not match `replace_where`, or
                 the source and target columns differ
         """
+        started = time.perf_counter()
         table = quote_table(target_table)
         # A blank condition is more likely a mistake than a request to replace it all.
         if replace_where is not None and not replace_where.strip():
@@ -85,7 +91,6 @@ class OverwriteLoader:
         if replace_where is not None:
             _validate_rows_match(df_src, replace_where)
 
-        writer = df_src.write.format("delta")
         if self.spark.catalog.tableExists(table):
             target = self.spark.table(table)
             added = (
@@ -95,18 +100,12 @@ class OverwriteLoader:
                 df_src.columns, with_empty_columns(target, added).columns
             )
             add_columns(self.spark, target_table, added)
-            writer = writer.mode("overwrite")
-            if replace_where is None:
-                # A session set to dynamic mode would keep partitions absent from the source.
-                writer = writer.option("partitionOverwriteMode", "static")
-            else:
-                writer = writer.option("replaceWhere", replace_where)
             logger.info("Overwriting %s", table)
+            counts = overwrite(self.spark, df_src, table, replace_where)
         else:
-            writer = writer.mode("error")
             logger.info("Creating %s", table)
-        writer.saveAsTable(table)
-        return self.spark.table(table)
+            counts = create_table(self.spark, df_src, table)
+        return summarize(self.spark, table, target_table, counts, started, logger)
 
 
 def _validate_rows_match(df_src: DataFrame, replace_where: str) -> None:

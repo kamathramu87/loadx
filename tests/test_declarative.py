@@ -33,7 +33,7 @@ def test_scd2_keeps_history(spark, table):
         return people(spark, day, *values)
 
     dim.load(1, (1, "A"), (2, "B"))
-    result = dim.load(2, (1, "C"), (2, "B"))
+    result = dim.load(2, (1, "C"), (2, "B")).table
     assert rows(result, "id", "city", "active_flag") == [
         (1, "A", False),
         (1, "C", True),
@@ -53,8 +53,8 @@ def test_scd1_updates_in_place_and_passes_options(spark, table):
 
     dim.load(2, "B")
     # Only date_column makes the older row lose.
-    assert rows(dim.load(1, "A"), "id", "city") == [(1, "B")]
-    assert rows(dim.load(day=3, city="C"), "id", "city") == [(1, "C")]
+    assert rows(dim.load(1, "A").table, "id", "city") == [(1, "B")]
+    assert rows(dim.load(day=3, city="C").table, "id", "city") == [(1, "C")]
 
 
 def test_overwrite_replaces_a_slice(spark, table):
@@ -64,7 +64,7 @@ def test_overwrite_replaces_a_slice(spark, table):
     def slice_of_table():
         return people(spark, 2, (1, "C"))
 
-    assert rows(slice_of_table.load(), "id", "city") == [(1, "C"), (2, "B")]
+    assert rows(slice_of_table.load().table, "id", "city") == [(1, "C"), (2, "B")]
 
 
 @pytest.mark.parametrize(
@@ -87,7 +87,7 @@ def test_change_feeds(spark, table, strategy, expected):
             ("D", 2, None, "2024-01-02"),
         )
 
-    result = feed.load()
+    result = feed.load().table
     assert sorted(set(rows(result, "id", "city"))) == expected
 
 

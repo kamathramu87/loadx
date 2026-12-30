@@ -63,14 +63,14 @@ def test_scd1_applies_inserts_updates_and_deletes(spark, loader, table):
     first = changes(
         spark, ("I", 1, "A", 1, 1), ("I", 2, "B", 1, 2), ("I", 3, "C", 1, 3)
     )
-    result = loader.load_scd1(first, table, "id", SEQUENCE)
+    result = loader.load_scd1(first, table, "id", SEQUENCE).table
     assert current(result) == [(1, "A"), (2, "B"), (3, "C")]
     assert "op" not in result.columns
 
     second = changes(
         spark, ("U", 1, "X", 2, 4), ("D", 2, None, 2, 5), ("I", 4, "D", 2, 6)
     )
-    result = loader.load_scd1(second, table, "id", SEQUENCE)
+    result = loader.load_scd1(second, table, "id", SEQUENCE).table
     assert current(result) == [(1, "X"), (3, "C"), (4, "D")]
 
 
@@ -83,7 +83,9 @@ def test_scd1_last_change_in_a_batch_wins_whatever_the_row_order(spark, loader, 
         ("D", 2, None, 2, 2),
         ("I", 2, "gone", 1, 9),
     )
-    assert current(loader.load_scd1(batch, table, "id", SEQUENCE)) == [(1, "last")]
+    assert current(loader.load_scd1(batch, table, "id", SEQUENCE).table) == [
+        (1, "last")
+    ]
 
 
 def test_scd1_skips_older_changes_and_repeated_batches(spark, loader, table):
@@ -91,7 +93,7 @@ def test_scd1_skips_older_changes_and_repeated_batches(spark, loader, table):
     loader.load_scd1(batch, table, "id", SEQUENCE)
     late = changes(spark, ("U", 1, "old", 4, 9), ("D", 2, None, 5, 5))
     loader.load_scd1(late, table, "id", SEQUENCE)
-    result = loader.load_scd1(batch, table, "id", SEQUENCE)
+    result = loader.load_scd1(batch, table, "id", SEQUENCE).table
     assert current(result) == [(1, "new"), (2, "x")]
 
 
@@ -99,7 +101,7 @@ def test_scd1_unchanged_values_still_advance_the_sequence(spark, loader, table):
     loader.load_scd1(changes(spark, ("I", 1, "A", 1, 1)), table, "id", SEQUENCE)
     loader.load_scd1(changes(spark, ("U", 1, "A", 5, 5)), table, "id", SEQUENCE)
     late = changes(spark, ("U", 1, "late", 3, 3))
-    assert current(loader.load_scd1(late, table, "id", SEQUENCE)) == [(1, "A")]
+    assert current(loader.load_scd1(late, table, "id", SEQUENCE).table) == [(1, "A")]
 
 
 @pytest.mark.parametrize("change", [("U", 1, "B", 1, 1), ("D", 1, None, 1, 1)])
@@ -118,7 +120,7 @@ def test_scd1_continues_a_table_without_sequence_values(spark, loader, table):
     )
     existing.write.format("delta").saveAsTable(table)
     batch = changes(spark, ("U", 1, "B", 1, 1))
-    assert current(loader.load_scd1(batch, table, "id", SEQUENCE)) == [(1, "B")]
+    assert current(loader.load_scd1(batch, table, "id", SEQUENCE).table) == [(1, "B")]
 
 
 def test_scd1_rejects_different_columns(spark, loader, table):
@@ -145,7 +147,7 @@ def test_scd2_keeps_every_version_and_closes_deleted_keys(spark, loader, table):
         table,
         "id",
         SEQUENCE,
-    )
+    ).table
     assert history(result) == [
         (1, "A", 1, 2, False),
         (1, "C", 2, 3, False),
@@ -163,7 +165,7 @@ def test_scd2_keys_may_arrive_out_of_order_with_each_other(spark, loader, table)
     )
     result = loader.load_scd2(
         changes(spark, ("U", 1, "C", 5, 3), ("I", 3, "D", 4, 4)), table, "id", SEQUENCE
-    )
+    ).table
     assert history(result) == [
         (1, "A", 1, 5, False),
         (1, "C", 5, None, False),
@@ -180,7 +182,7 @@ def test_scd2_skips_older_changes_of_a_key(spark, loader, table):
         SEQUENCE,
     )
     late = changes(spark, ("U", 1, "late", 3, 4), ("U", 2, "late", 4, 5))
-    result = loader.load_scd2(late, table, "id", SEQUENCE)
+    result = loader.load_scd2(late, table, "id", SEQUENCE).table
     assert history(result) == [(1, "A", 5, None, False), (2, "B", 1, 5, True)]
 
 
@@ -192,7 +194,7 @@ def test_scd2_only_the_last_change_at_one_time_becomes_a_version(spark, loader, 
         ("I", 2, "X", 1, 3),
         ("D", 2, None, 1, 4),
     )
-    result = loader.load_scd2(batch, table, "id", SEQUENCE)
+    result = loader.load_scd2(batch, table, "id", SEQUENCE).table
     assert history(result) == [(1, "B", 1, None, False)]
 
 
@@ -212,7 +214,7 @@ def test_scd2_key_recreated_at_the_time_of_its_delete(spark, loader, table):
     )
     result = loader.load_scd2(
         changes(spark, ("I", 1, "B", 5, 3)), table, "id", SEQUENCE
-    )
+    ).table
     assert history(result) == [(1, "A", 1, 5, True), (1, "B", 5, None, False)]
 
 
@@ -230,7 +232,7 @@ def test_scd2_continues_from_a_snapshot(spark, loader, table):
         table,
         "id",
         SEQUENCE,
-    )
+    ).table
     assert history(result) == [
         (1, "A", 1, None, False),
         (2, "B", 1, 6, False),
@@ -253,7 +255,7 @@ def test_scd2_options(spark, loader, table):
             .withColumn("note", f.col("pos").cast("string"))
             .withColumn("source_file", f.lit("x"))
         )
-        return loader.load_scd2(batch, table, "id", SEQUENCE, **options)
+        return loader.load_scd2(batch, table, "id", SEQUENCE, **options).table
 
     load(("I", 1, "A", 1, 1), ("I", 2, "B", 1, 2))
     load(("U", 1, "A", 2, 3), ("D", 2, None, 2, 4))
@@ -281,15 +283,15 @@ def load(request, loader):
 
 def test_empty_batches_are_allowed(spark, load, table):
     empty = changes(spark)
-    assert load(empty, table, "id", SEQUENCE).isEmpty()
+    assert load(empty, table, "id", SEQUENCE).table.isEmpty()
     load(changes(spark, ("I", 1, "A", 1, 1)), table, "id", SEQUENCE)
-    assert load(empty, table, "id", SEQUENCE).count() == 1
+    assert load(empty, table, "id", SEQUENCE).table.count() == 1
 
 
 def test_deletes_of_unknown_keys_do_nothing(spark, load, table):
     batch = changes(spark, ("D", 1, "A", 1, 1))
-    assert load(batch, table, "id", SEQUENCE).isEmpty()
-    assert load(batch, table, "id", SEQUENCE).isEmpty()
+    assert load(batch, table, "id", SEQUENCE).table.isEmpty()
+    assert load(batch, table, "id", SEQUENCE).table.isEmpty()
 
 
 def test_custom_operation_values_and_special_column_names(spark, load, table):
@@ -311,7 +313,7 @@ def test_custom_operation_values_and_special_column_names(spark, load, table):
         ["at.time", "lsn-1"],
         operation_column="__$operation",
         operations=CDCOperations(upsert=("2", "4"), delete=("1",), ignore=("3",)),
-    )
+    ).table
     if "valid_until" in result.columns:
         result = result.filter("active_flag")
     assert [r["the-city"] for r in result.collect()] == ["B"]
@@ -442,10 +444,10 @@ def test_random_feed_matches_a_simple_model_and_can_be_repeated(spark, loader, t
     try:
         for batch in batches:
             df = changes(spark, *batch)
-            scd1 = loader.load_scd1(df, scd1_table, "id", SEQUENCE)
+            scd1 = loader.load_scd1(df, scd1_table, "id", SEQUENCE).table
             loader.load_scd2(df, table, "id", SEQUENCE)
         for batch in batches:
-            scd2 = loader.load_scd2(changes(spark, *batch), table, "id", SEQUENCE)
+            scd2 = loader.load_scd2(changes(spark, *batch), table, "id", SEQUENCE).table
         assert history(scd2) == sorted(versions)
         expected = sorted((key, city) for key, city, _, end, _ in versions if not end)
         assert current(scd1) == expected

@@ -64,7 +64,7 @@ def test_end_of_a_changed_and_a_deleted_version(
     first = snapshot(spark, "2024-02-01", (1, "A"), (2, "B"))
     loader.load(first, table, "id", **options)
     second = snapshot(spark, "2024-03-01", (1, "C"))
-    result = loader.load(second, table, "id", **options)
+    result = loader.load(second, table, "id", **options).table
     expected = [
         (1, "A", "2024-02-01", end),
         (1, "C", "2024-03-01", OPEN),
@@ -74,7 +74,7 @@ def test_end_of_a_changed_and_a_deleted_version(
     types = dict(result.dtypes)
     assert (types["valid_from"], types["valid_until"]) == (column_type, column_type)
     # Repeating the load changes nothing, and one call gives the same history.
-    assert history(loader.load(second, table, "id", **options)) == expected
+    assert history(loader.load(second, table, "id", **options).table) == expected
     at_once = loader.transform(first.union(second), "id", **options)
     assert history(at_once) == expected
 
@@ -102,7 +102,7 @@ def test_key_that_reappears_moves_the_latest_flag(spark, table, options):
     before = history(spark.table(table).filter("id = 2"))
     result = loader.load(
         snapshot(spark, "2024-01-06", (1, "A"), (2, "B")), table, "id", **options
-    ).filter("id = 2")
+    ).table.filter("id = 2")
     assert history(result.filter("NOT latest_record_flag")) == before
     assert history(result.filter("latest_record_flag")) == [
         (2, "B", "2024-01-06", OPEN)
@@ -132,7 +132,7 @@ def test_open_end_dates_with_date_columns(spark, table, end):
     )
     result = loader.load(
         snapshot(spark, "2024-01-02", (1, "C"), (2, "B")), table, "id", **options
-    )
+    ).table
     stored = "None" if end is None else str(end.date())
     assert history(result) == [
         (1, "A", "2024-01-01", "2024-01-01"),
@@ -193,7 +193,7 @@ def test_date_target_with_default_options_keeps_working_for_whole_dates(spark, t
     """As before validity_type existed; only a lost time of day is an error."""
     loader = SCD2Loader(spark)
     loader.load(snapshot(spark, "2024-01-01", (1, "A")), table, "id", **DATE)
-    result = loader.load(snapshot(spark, "2024-01-02", (1, "B")), table, "id")
+    result = loader.load(snapshot(spark, "2024-01-02", (1, "B")), table, "id").table
     assert history(result) == [
         (1, "A", "2024-01-01", "2024-01-02"),
         (1, "B", "2024-01-02", OPEN),
@@ -252,8 +252,10 @@ def test_unknown_values_are_rejected(spark, option):
 )
 def test_change_feed(spark, table, options, ends):
     def load(*rows):
-        return CDCLoader(spark).load_scd2(
-            changes(spark, *rows), table, "id", "at", **options
+        return (
+            CDCLoader(spark)
+            .load_scd2(changes(spark, *rows), table, "id", "at", **options)
+            .table
         )
 
     load(("c", 1, "A", "2024-01-01"), ("u", 1, "B", "2024-01-02"))
@@ -279,8 +281,10 @@ def test_change_feed_with_times_stored_as_dates(spark, table):
         ("u", 1, "B", "2024-01-01 17:00:00"),
         ("u", 1, "C", "2024-01-02 09:00:00"),
     ).selectExpr("*", "to_date(at) AS day")
-    result = CDCLoader(spark).load_scd2(
-        feed, table, "id", ["day", "at"], **DATE_INCLUSIVE
+    result = (
+        CDCLoader(spark)
+        .load_scd2(feed, table, "id", ["day", "at"], **DATE_INCLUSIVE)
+        .table
     )
     assert history(result) == [
         (1, "B", "2024-01-01", "2024-01-01"),

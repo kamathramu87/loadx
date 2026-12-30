@@ -19,7 +19,8 @@ def dim_employee():
 dim_employee.load()
 ```
 
-Nothing is written until you call `dim_employee.load()`, which returns the complete table.
+Nothing is written until you call `dim_employee.load()`, which returns a
+[summary of what it did](index.md#see-what-a-load-did).
 `dim_employee()` only returns the function's DataFrame, which is useful in tests.
 
 ## Strategies

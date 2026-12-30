@@ -105,3 +105,4 @@ nav:
           - AppendLoader: api/append/loader.md
           - CDCLoader: api/cdc/loader.md
           - loadx.table: api/declarative.md
+          - LoadSummary: api/summary.md

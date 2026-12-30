@@ -266,7 +266,7 @@ def test_load_can_continue_a_table_written_by_sql(spark, dimension):
     dim = dimension()
     dim.run_sql([row(1, "A", 1), row(2, "B", 1)])
     df = spark.createDataFrame([row(1, "A", 2), row(2, "C", 2)], SCHEMA)
-    result = SCD2Loader(spark).load(df, dim.actual, **dim.options)
+    result = SCD2Loader(spark).load(df, dim.actual, **dim.options).table
     assert result.count() == 3
 
 

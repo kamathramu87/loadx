@@ -67,7 +67,7 @@ def test_initial_load_does_not_overwrite_existing_table():
     loader = SCD2Loader(spark)
     changes = MagicMock()
     loader._process = MagicMock(return_value=(changes, 5))
-    result = loader.load(MagicMock(), "catalog.schema.dim", "id")
+    result = loader.load(MagicMock(), "catalog.schema.dim", "id").table
     changes.drop.assert_called_once_with("upsert_flag")
     writer = changes.drop.return_value.write
     writer.format.assert_called_once_with("delta")

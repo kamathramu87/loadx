@@ -34,9 +34,9 @@ OLD = [("2026-01-01", "EU", 1), ("2026-01-02", "EU", 2), ("2026-01-02", "US", 3)
 
 
 def test_replaces_the_whole_table(spark, loader, table):
-    assert rows(loader.load(frame(spark, OLD), table)) == OLD
+    assert rows(loader.load(frame(spark, OLD), table).table) == OLD
     new = [("2026-01-03", "UK", 9)]
-    assert rows(loader.load(frame(spark, new), table)) == new
+    assert rows(loader.load(frame(spark, new), table).table) == new
 
 
 @pytest.mark.parametrize("partitioning", ["", "PARTITIONED BY (day)"])
@@ -46,7 +46,7 @@ def test_replaces_only_the_chosen_date(spark, loader, table, partitioning):
     new = [("2026-01-02", "UK", 7)]
     condition = "day = '2026-01-02'"
     for _ in range(2):  # Reloading the same slice must not add rows.
-        result = loader.load(frame(spark, new), table, replace_where=condition)
+        result = loader.load(frame(spark, new), table, replace_where=condition).table
         assert rows(result) == [OLD[0], *new]
 
 
@@ -64,17 +64,17 @@ def test_full_overwrite_keeps_partitioning_and_properties(spark, loader, table):
 def test_columns_are_matched_by_name(spark, loader, table):
     loader.load(frame(spark, OLD), table)
     reordered = frame(spark, OLD[:1]).select("amount", "region", "day")
-    assert rows(loader.load(reordered, table)) == OLD[:1]
+    assert rows(loader.load(reordered, table).table) == OLD[:1]
 
 
 def test_source_can_read_the_table_it_replaces(spark, loader, table):
     loader.load(frame(spark, OLD), table)
-    result = loader.load(spark.table(table).filter("region = 'EU'"), table)
+    result = loader.load(spark.table(table).filter("region = 'EU'"), table).table
     assert rows(result) == OLD[:2]
 
 
 def test_duplicate_rows_are_kept(spark, loader, table):
-    assert rows(loader.load(frame(spark, OLD[:1] * 2), table)) == OLD[:1] * 2
+    assert rows(loader.load(frame(spark, OLD[:1] * 2), table).table) == OLD[:1] * 2
 
 
 @pytest.mark.parametrize("table_exists", [True, False])
@@ -118,7 +118,7 @@ def test_dynamic_partition_mode_does_not_change_what_is_replaced(
     setting = "spark.sql.sources.partitionOverwriteMode"
     spark.conf.set(setting, "dynamic")
     try:
-        result = loader.load(frame(spark, new), table, replace_where=condition)
+        result = loader.load(frame(spark, new), table, replace_where=condition).table
     finally:
         spark.conf.unset(setting)
     assert rows(result) == (new if condition is None else [OLD[0], *new])
