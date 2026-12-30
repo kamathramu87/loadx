@@ -82,6 +82,17 @@ args = {"run_date": date(2026, 1, 31)}
 loadx.run_sql_files(spark, FILES[:2], args).show()
 ```
 
+## If a file fails
+
+- A file that breaks a rule stops the run before any query starts:
+  `Configuration error: sql/02_customer_spend.sql has more than one statement. ...`
+- When Spark finds a mistake in the SQL, its line number counts from the start of the joined query. A
+  note at the end of the error gives the file and its own line.
+- `AMBIGUOUS_ALIAS_IN_NESTED_CTE` is explained under
+  [common problems](../reference/common-problems.md#spark-and-tables).
+
+## Slow steps
+
 Spark does not store the result of a step. If one is slow, or several tables need it,
 [give it its own table](steps.md#save-a-slow-step).
 
