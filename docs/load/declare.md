@@ -70,4 +70,9 @@ The decorator and `primary_key` work in a similar way. These parts differ:
 - The function must `return` one DataFrame instead of using `yield`.
 - There is no pipeline to run.
 
+## Next
+
+- [Build a table in steps](../guides/steps.md) when the query is complex.
+- [Generate SQL](../guides/generate-sql.md) for the whole load.
+
 Signatures and types are in the [API reference](../api/declarative.md).

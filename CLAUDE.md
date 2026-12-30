@@ -81,6 +81,9 @@ loadx/
     ├── delta.py             # Identifier quoting, column checks and new columns, shared by strategies
     ├── writes.py            # Delta writes that report row counts, shared by strategies
     ├── types.py             # Converts source columns to the table's types, matching struct fields by name
+    ├── sql.py               # Checks and script parts shared by the generated SQL
+    ├── pipeline.py          # Records the steps of a table's function and joins them into one query
+    ├── plan_sql.py          # Converts a Catalyst plan to SQL
     ├── spark_factory.py     # SparkSession factory
     └── logging_config.py    # Centralized logging
 ```
@@ -137,7 +140,8 @@ SCD2Loader.load(), and preview() up to the write
 - **Previews**: `load()` and `preview()` of a loader take the same arguments and share `_plan()`, which runs every check and writes nothing. A new check belongs there, and a new write condition needs the same change in the `preview_*` function next to the MERGE. Previews join DataFrames instead of using temporary views, which Spark Connect resolves only when the result is read. Appends and overwrites use `types.fit_for_write()` before writing, because Delta 3 rejects other types and Delta 4 may cut values off.
 - **Load summaries**: A MERGE returns its counts. Appends and overwrites are found in the table history by a `userMetadata` tag, and a new table by version 0, because Delta drops the tag there. Reading counts must never fail a load whose rows are written, so unknown counts are `None`. Do not set the tag in the session configuration, which other writers share.
 - **`loadx.table`**: A thin layer over the loaders. Valid options come from the loader method's signature, so a new loader parameter needs no change in `declarative.py`.
-- **Generated SQL**: `sql.py` restates the pipeline in SQL, so a change to `transforms.py` semantics needs the same change there. `tests/test_scd2_sql.py` compares its tables with `load()`.
+- **Generated SQL**: each strategy's `sql.py` restates its load in SQL, so a change to a loader's semantics needs the same change there. `tests/test_scd2_sql.py` and `tests/test_generate_sql.py` compare the tables with `load()`. A failed check must also raise when there are no rows to write, or an empty source would clear an overwritten table (`utils/sql.checked_rows`).
+- **Pipelines as SQL**: `Table.generate_sql()` runs the function while `utils/pipeline.py` records its `spark.sql()`, `transform()` and temporary view calls. `utils/plan_sql.py` converts the DataFrame operations in between from the analysed Catalyst plan, through py4j. An operation without a method there raises an error. Spark Connect has no such plan on the client.
 - **PySpark 3.5 and 4 are both supported**: the dependency groups `spark3` (default) and `spark4` hold matching Delta versions, and CI runs the tests on both.
 - **Python 3.11 is the minimum** and CI tests it alongside 3.13, so avoid syntax and stdlib features added after 3.11.
 

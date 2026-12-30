@@ -1,6 +1,14 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+- Add `generate_sql()` to tables declared with `@loadx.table`. It returns the function's steps
+  and the load as one Spark SQL script, for every `write_strategy`. SQL steps keep their text, and
+  PySpark steps are converted. It needs a classic Spark session, not Spark Connect.
+- `SCD2Sql` has a `write` attribute, the same statement as `merge`.
+
 0.5.0 (2026-12-30)
 ------------------
 

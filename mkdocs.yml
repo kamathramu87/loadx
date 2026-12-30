@@ -86,6 +86,7 @@ nav:
       - Change feed (CDC): load/cdc.md
       - Declare a table: load/declare.md
   - Guides:
+      - Build a table in steps: guides/steps.md
       - Load past snapshots: guides/history-load.md
       - Add new columns: guides/new-columns.md
       - Generate SQL: guides/generate-sql.md

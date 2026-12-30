@@ -39,7 +39,7 @@ def merge_latest(
     table = quote_table(target_table)
     on_keys = " AND ".join(f"t.{c} = s.{c}" for c in keys)
     is_delete = f"s.{quote_identifier(COL_IS_DELETE)}"
-    is_newer = _is_newer(sequence)
+    is_newer = newer_condition(sequence)
     assignments = ", ".join(f"t.{c} = s.{c}" for c in attributes)
     names = ", ".join(columns)
     values = ", ".join(f"s.{c}" for c in columns)
@@ -97,7 +97,7 @@ def preview_latest(
     keys = [quote_identifier(c) for c in business_keys]
     is_new = f.expr(f"t.{keys[0]} IS NULL")
     is_delete = f.col(f"s.{quote_identifier(COL_IS_DELETE)}")
-    is_newer = f.expr(_is_newer([quote_identifier(c) for c in sequence_columns]))
+    is_newer = f.expr(newer_condition([quote_identifier(c) for c in sequence_columns]))
     same_key = f.expr(" AND ".join(f"t.{c} = s.{c}" for c in keys))
     joined = latest.alias("s").join(target.alias("t"), same_key, "left")
     changes = joined.filter(f.when(is_new, ~is_delete).otherwise(is_newer))
@@ -113,7 +113,7 @@ def preview_latest(
     )
 
 
-def _is_newer(sequence: list[str]) -> str:
+def newer_condition(sequence: list[str]) -> str:
     """Compare sequence columns in order; rows without a stored value are oldest."""
     condition = "FALSE"
     for column in reversed(sequence):

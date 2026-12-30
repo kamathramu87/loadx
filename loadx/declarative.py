@@ -8,12 +8,25 @@ from functools import update_wrapper
 from typing import TYPE_CHECKING, Any, Generic, ParamSpec
 
 from loadx.append.loader import AppendLoader
+from loadx.append.sql import generate_append_sql
 from loadx.cdc.loader import CDCLoader
-from loadx.exceptions import BusinessKeysEmptyError, ConfigurationError
+from loadx.cdc.sql import generate_cdc_scd1_sql, generate_cdc_scd2_sql
+from loadx.exceptions import (
+    BusinessKeysEmptyError,
+    ConfigurationError,
+    DataValidationError,
+)
 from loadx.overwrite.loader import OverwriteLoader
+from loadx.overwrite.sql import generate_overwrite_sql
 from loadx.scd1.loader import SCD1Loader
+from loadx.scd1.sql import generate_scd1_sql
+from loadx.scd2.delta import read_last_snapshot
 from loadx.scd2.loader import SCD2Loader
-from loadx.utils.delta import quote_table
+from loadx.scd2.sql import generate_scd2_sql
+from loadx.utils.delta import quote_table, validate_same_columns
+from loadx.utils.pipeline import record, to_query
+from loadx.utils.spark_factory import SparkSessionFactory
+from loadx.utils.sql import INPUT, with_query
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -21,6 +34,7 @@ if TYPE_CHECKING:
     from pyspark.sql import DataFrame
 
     from loadx.summary import LoadSummary
+    from loadx.utils.sql import LoadSql
 
 P = ParamSpec("P")
 
@@ -53,6 +67,16 @@ _LOADERS: dict[WriteStrategy, tuple[type, str]] = {
     WriteStrategy.CDC_SCD1: (CDCLoader, "load_scd1"),
     WriteStrategy.CDC_SCD2: (CDCLoader, "load_scd2"),
 }
+_SQL_GENERATORS: dict[WriteStrategy, Callable[..., LoadSql]] = {
+    WriteStrategy.SCD1: generate_scd1_sql,
+    WriteStrategy.SCD2: generate_scd2_sql,
+    WriteStrategy.OVERWRITE: generate_overwrite_sql,
+    WriteStrategy.APPEND: generate_append_sql,
+    WriteStrategy.CDC_SCD1: generate_cdc_scd1_sql,
+    WriteStrategy.CDC_SCD2: generate_cdc_scd2_sql,
+}
+# These need to look at the data or the table before the load.
+_NOT_IN_SQL = ("add_new_columns", "max_delete_fraction")
 # Set by `loadx.table` itself, so they are not options.
 _OWN_PARAMETERS = ("self", "df_src", "df_changes", "target_table", "business_keys")
 
@@ -102,14 +126,70 @@ class Table(Generic[P]):
         changes: DataFrame = self._run("preview", self._function(*args, **kwargs))
         return changes
 
-    def _run(self, action: str, rows: DataFrame) -> Any:
-        """Call the loader's method for "load" or "preview"."""
+    def generate_sql(self, *args: P.args, **kwargs: P.kwargs) -> LoadSql:
+        """Return the function's steps and the load as one Spark SQL script.
+
+        Nothing is written. `print()` the result for the complete script, which writes
+        the same table as `load()`. Its `preview` is a read-only query that shows the
+        changes. Arguments are passed to the function and fixed in the script.
+
+        The function is run to see its steps. `spark.sql()` steps keep their text, and
+        DataFrame operations are converted to SQL. Columns are fixed in the script, so
+        generate it again when they change.
+
+        Raises:
+            ConfigurationError: When a step cannot be written as SQL, such as a Python
+                UDF, when the declaration uses `add_new_columns` or
+                `max_delete_fraction`, or on Spark Connect
+            DataValidationError: When columns are missing, reserved or differ from
+                an existing table's
+        """
+        unsupported = [
+            name
+            for name in _NOT_IN_SQL
+            # A limit of 0 is a real limit.
+            if self.options.get(name) is not None and self.options[name] is not False
+        ]
+        if unsupported:
+            raise ConfigurationError(
+                f"generate_sql() does not support these options: {unsupported}. Use "
+                "load(), or declare the table without them"
+            )
+        options = {k: v for k, v in self.options.items() if k not in _NOT_IN_SQL}
+        if self.primary_key is not None:
+            options["business_keys"] = self.primary_key
+        spark = SparkSessionFactory.get_or_create_session()
+        with record(spark) as recording:
+            rows = self._function(*args, **kwargs)
+        self._require_dataframe(rows)
+        query = to_query(rows, recording)
+        columns = rows.columns
+        table = quote_table(self.name)
+        exists = spark.catalog.tableExists(table)
+        if self.write_strategy == WriteStrategy.SCD2:
+            columns = _without(columns, options.pop("non_copy_fields", None))
+        elif self.write_strategy == WriteStrategy.CDC_SCD2 and exists:
+            options["last_snapshot"] = read_last_snapshot(spark, self.name)
+        elif self.write_strategy == WriteStrategy.OVERWRITE and exists:
+            # Replacing a slice inserts by position, so the table decides the order.
+            target = spark.table(table).columns
+            validate_same_columns(columns, target)
+            columns = target
+        generate = _SQL_GENERATORS[self.write_strategy]
+        script = generate(INPUT, self.name, columns, **options)
+        return with_query(script, query, rows.schema)
+
+    def _require_dataframe(self, rows: object) -> None:
         # Not isinstance: Spark Connect has a DataFrame class of its own.
         if not hasattr(rows, "sparkSession"):
             raise ConfigurationError(
                 f"The function for table {self.name!r} must return a Spark DataFrame, "
                 f"got {type(rows).__name__}"
             )
+
+    def _run(self, action: str, rows: DataFrame) -> Any:
+        """Call the loader's method for "load" or "preview"."""
+        self._require_dataframe(rows)
         loader, method = _LOADERS[self.write_strategy]
         options = dict(self.options)
         if self.primary_key is not None:
@@ -179,6 +259,13 @@ def table(
         return Table(function, name, keys, strategy, options)
 
     return decorate
+
+
+def _without(columns: list[str], dropped: list[str] | None) -> list[str]:
+    unknown = [c for c in dropped or [] if c not in columns]
+    if unknown:
+        raise DataValidationError(f"non_copy_fields not found in source: {unknown}")
+    return [c for c in columns if c not in (dropped or [])]
 
 
 def _parse_strategy(value: WriteStrategy | str) -> WriteStrategy:
