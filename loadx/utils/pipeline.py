@@ -193,11 +193,20 @@ def _caller() -> str:
     return frame.f_code.co_name
 
 
+def _is_case_sensitive(spark: Any) -> bool:
+    """Try it out, because Databricks serverless does not let anyone read the setting."""
+    try:
+        _ = spark.sql("SELECT A FROM (SELECT 1 AS a)").columns
+    except AnalysisException:
+        return True
+    return False
+
+
 def to_query(rows: DataFrame, recording: Recording) -> str:
     """The SQL query that gives the same rows."""
     builder = _ClassicBuilder if hasattr(rows, "_jdf") else _ConnectBuilder
     spark = rows.sparkSession
-    if spark.conf.get("spark.sql.caseSensitive") == "true":
+    if _is_case_sensitive(spark):
         raise ConfigurationError("generate_sql() needs spark.sql.caseSensitive=false")
     settings = _settings(spark)
     if any(s.text and s.settings != settings for s in recording.steps):
