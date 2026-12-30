@@ -39,7 +39,7 @@ CONNECT_TESTS = pytest -n auto --maxprocesses 4 --dist worksteal tests/test_pipe
 .PHONY: test-connect
 test-connect: ## Test generated SQL on a local Spark Connect server, as used by Databricks serverless.
 	@echo "🚀 Testing code on Spark Connect: Running pytest"
-	@$(CONNECT) UV_PROJECT_ENVIRONMENT=.venv-spark4 uv run --no-group spark3 --group spark4 --with "pyspark[connect]>=4" --with "pandas<3" $(CONNECT_TESTS) tests/test_generate_sql.py
+	@$(CONNECT) UV_PROJECT_ENVIRONMENT=.venv-spark4 uv run --no-group spark3 --group spark4 --with "pyspark[connect]>=4" --with "pandas<3" $(CONNECT_TESTS) tests/test_generate_sql.py tests/test_sql_files.py
 
 .PHONY: test-connect-spark3
 test-connect-spark3: ## The same with PySpark 3.5, which needs Java 17.

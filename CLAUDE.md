@@ -59,6 +59,7 @@ loadx/
 ├── plan.py                  # LoadPlan: a checked load that preview() shows and load() writes
 ├── summary.py               # LoadSummary, returned by every load()
 ├── declarative.py           # `loadx.table` decorator: maps write_strategy to a loader method
+├── sql_files.py             # run_sql_files(): joins files of temporary views into one query
 ├── exceptions.py            # Custom exception hierarchy
 ├── scd2/                    # SCD2 (history) strategy
 │   ├── __init__.py          # exports SCD2Loader
@@ -147,6 +148,7 @@ SCD2Loader.load(), and preview() up to the write
 - **`loadx.table`**: A thin layer over the loaders. Valid options come from the loader method's signature, so a new loader parameter needs no change in `declarative.py`.
 - **Generated SQL**: each strategy's `sql.py` restates its load in SQL, so a change to a loader's semantics needs the same change there. `tests/test_scd2_sql.py` and `tests/test_generate_sql.py` compare the tables with `load()`. A failed check must also raise when there are no rows to write, or an empty source would clear an overwritten table (`utils/sql.checked_rows`).
 - **Pipelines as SQL**: `Table.generate_sql()` runs the function while `utils/pipeline.py` records its `spark.sql()`, `transform()` and temporary view calls. The DataFrame operations in between are converted by `utils/plan_sql.py` on classic Spark, from the analysed Catalyst plan through py4j, and by `utils/connect_sql.py` and `connect_expressions.py` on Spark Connect, from the protobuf messages of its unresolved plan. Catalyst's SQL text leaves details out, so each expression is parsed again and must equal the original. An operation without a method raises an error. `tests/test_pipeline_sql.py` runs on both (`make test-connect`), so add a new operation to both or say in the test which one rejects it.
+- **SQL files**: `run_sql_files()` never creates the views in the files. Session views would clash between tables, Spark rejects parameters in them, and `generate_sql()` rejects commands. Each file becomes a CTE of one query instead, so a file must hold exactly one query and is checked before it is joined.
 - **PySpark 3.5 and 4 are both supported**: the dependency groups `spark3` (default) and `spark4` hold matching Delta versions, and CI runs the tests on both.
 - **Python 3.11 is the minimum** and CI tests it alongside 3.13, so avoid syntax and stdlib features added after 3.11.
 

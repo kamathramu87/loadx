@@ -60,6 +60,7 @@ The first load creates the table. The second closes the old version and adds the
 | Add rows and keep the existing ones | [`AppendLoader`](https://kamathramu87.github.io/loadx/load/append/) |
 | Apply insert, update and delete records | [`CDCLoader`](https://kamathramu87.github.io/loadx/load/cdc/) |
 | Declare a table on a function | [`@loadx.table`](https://kamathramu87.github.io/loadx/load/declare/) |
+| Load the result of SQL files | [`run_sql_files()`](https://kamathramu87.github.io/loadx/guides/sql-files/) |
 | Write a load as SQL | [`generate_sql()`](https://kamathramu87.github.io/loadx/guides/generate-sql/) |
 
 If a load fails, look up the error under

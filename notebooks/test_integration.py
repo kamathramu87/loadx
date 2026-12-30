@@ -57,9 +57,11 @@ import time
 # annotations are evaluated in the cells below.
 from collections.abc import Callable  # noqa: TC003
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from functools import cache, partial
 from importlib.metadata import version
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from pyspark.sql import functions as F  # noqa: N812 -- the usual name
@@ -74,6 +76,7 @@ from loadx import (
     SCD2Loader,
     SourceType,
     generate_scd2_sql,
+    run_sql_files,
 )
 from loadx import table as loadx_table
 from loadx.exceptions import DataValidationError
@@ -505,6 +508,53 @@ def test_pipeline_as_sql(new_table, execute):
 # COMMAND ----------
 
 
+def test_sql_files(new_table, execute):
+    """Files of temporary views must load, with parameters, also as a script."""
+    orders = new_table()
+    spark.sql(
+        f"CREATE TABLE {quote_table(orders)} AS SELECT * FROM VALUES "  # noqa: S608 -- test data
+        "(1, 60, DATE '2024-01-01'), (1, 60, DATE '2024-01-02'), "
+        "(2, 5, DATE '2024-01-01') AS t(id, amount, day)"
+    ).collect()
+    texts = [
+        "CREATE OR REPLACE TEMP VIEW paid AS\n"
+        f"SELECT id, amount FROM {quote_table(orders)} WHERE day <= :run_date;",
+        "CREATE OR REPLACE TEMP VIEW spent AS\n"
+        "SELECT id, sum(amount) AS spent FROM paid GROUP BY id -- end",
+        "SELECT id, IF(spent >= 100, 'gold', 'standard') AS tier, "
+        ":run_date AS snapshot_date FROM spent",
+    ]
+    # Another table's view of the same name, which must not be read.
+    spark.sql("CREATE OR REPLACE TEMP VIEW paid AS SELECT 9 AS id, 1 AS amount")
+
+    with TemporaryDirectory() as folder:
+        files = [Path(folder, f"{number}.sql") for number in range(len(texts))]
+        for file, text in zip(files, texts, strict=True):
+            file.write_text(text)
+
+        def declare():
+            @loadx_table(name=new_table(), primary_key="id", write_strategy="scd2")
+            def tiers(run_date):
+                return run_sql_files(spark, files, args={"run_date": run_date})
+
+            return tiers
+
+        loaded, generated = declare(), declare()
+        for day in (1, 2):
+            loaded.load(date(2024, 1, day))
+            for statement in generated.generate_sql(date(2024, 1, day)).statements:
+                execute(statement)
+    for name in (loaded.name, generated.name):
+        require_rows(
+            spark.table(quote_table(name)).select("id", "tier", "active_flag"),
+            [(1, "standard", False), (1, "gold", True), (2, "standard", True)],
+            name,
+        )
+
+
+# COMMAND ----------
+
+
 def test_new_columns(new_table):
     history, current = new_table(), new_table()
 
@@ -806,6 +856,7 @@ for engine, execute in sql_engines.items():
     scenarios[f"Whole pipeline as SQL in {engine}"] = partial(
         test_pipeline_as_sql, execute=execute
     )
+    scenarios[f"SQL files in {engine}"] = partial(test_sql_files, execute=execute)
     for incremental in (False, True):
         scenarios[
             f"Generated SQL in {engine} matches load(): incremental={incremental}"

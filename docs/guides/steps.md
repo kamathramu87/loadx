@@ -49,6 +49,8 @@ def dim_customer(run_date):
 `transform()` is part of PySpark. It passes the rows to your function, followed by any other
 arguments.
 
+If your steps are already in SQL files, [run the files](sql-files.md) instead.
+
 ## Check and load
 
 | To | Call |
