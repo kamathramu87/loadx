@@ -1,0 +1,40 @@
+name: Bug report
+description: A load fails, or stores something you did not expect
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Leave out real data, credentials and workspace addresses.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Code that shows the problem
+      description: A few made-up rows and the load call are ideal.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Full error message
+      render: text
+  - type: input
+    id: loadx-version
+    attributes:
+      label: loadx version
+      description: Run `pip show loadx`.
+    validations:
+      required: true
+  - type: input
+    id: spark-version
+    attributes:
+      label: PySpark and Delta versions, or Databricks runtime
+      placeholder: PySpark 3.5.8 and delta-spark 3.3.2, or Databricks serverless environment 5
+    validations:
+      required: true

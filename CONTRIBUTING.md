@@ -1,4 +1,60 @@
-# How to develop on this project
+# Contributing to loadx
+
+Bug reports, ideas and pull requests are welcome. By taking part you agree to the
+[code of conduct](https://github.com/kamathramu87/loadx/blob/main/CODE_OF_CONDUCT.md).
+
+- **Found a bug or miss something?** [Open an issue](https://github.com/kamathramu87/loadx/issues/new/choose).
+- **Found a security problem?** Report it privately, as described in the
+  [security policy](https://github.com/kamathramu87/loadx/blob/main/SECURITY.md).
+- **Planning a larger change?** Open an issue first, so that we agree on the approach
+  before you spend time on it. Small fixes can go straight to a pull request.
+
+loadx has one maintainer, so a reply can take a while.
+
+## Set up
+
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), `make`, and Java 17,
+which runs both PySpark 3.5 and 4. You do not need Databricks.
+
+Fork the repository on GitHub, then:
+
+```bash
+git clone https://github.com/<your username>/loadx.git
+cd loadx
+make install
+```
+
+The dev container in `.devcontainer/` has all of this installed.
+
+## Make a change
+
+1. Create a branch from `main`.
+2. Change the code, and add a test that fails without your change.
+3. Update the page in `docs/` if the change affects users.
+4. Run the checks:
+
+   ```bash
+   make check      # formatting, lint, types and dependencies
+   make test       # all tests, on PySpark 3.5
+   make docs-test  # only if you changed the docs
+   ```
+
+   `make check` skips files that git does not track, so `git add` new files first. The
+   first `make test` downloads the Delta jars from Maven Central. While you work, run a
+   single file with `uv run pytest tests/test_scd2_loader.py -v`.
+5. Open a pull request against `main`, with one change per pull request.
+
+GitHub runs the same checks, and also runs the tests on PySpark 4. To do that locally, use
+`make test-spark4`.
+
+The module layout and the reasons behind the design are in
+[CLAUDE.md](https://github.com/kamathramu87/loadx/blob/main/CLAUDE.md). If you change what an
+SCD2 load does in `loadx/scd2/transforms.py`, make the same change in `loadx/scd2/sql.py`,
+which generates that load as SQL.
+
+# For maintainers
+
+You do not need the rest of this page to contribute.
 
 ## Running the integration tests on your own workspace
 

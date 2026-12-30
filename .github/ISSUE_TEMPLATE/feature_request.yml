@@ -1,0 +1,20 @@
+name: Feature request
+description: Something loadx should do that it does not do yet
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: Describe the table and the load, not only the option you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How could loadx help?
+      description: If you can, show the call you would like to write.
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How do you do it today?

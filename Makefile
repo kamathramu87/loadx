@@ -71,11 +71,11 @@ build-and-publish: publish ## Alias for publish (build, validate, then upload).
 
 .PHONY: docs-test
 docs-test: ## Test if documentation can be built without warnings or errors.
-	@uv run mkdocs build -s
+	@uv run --group docs mkdocs build -s
 
 .PHONY: docs
 docs: ## Build and serve the documentation.
-	@uv run mkdocs serve
+	@uv run --group docs mkdocs serve
 
 .PHONY: docs-font
 docs-font: ## Rebuild the documentation font from its drawing script.
