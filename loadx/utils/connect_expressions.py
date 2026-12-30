@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from loadx.utils.delta import quote_identifier as q
@@ -89,6 +90,30 @@ class Column:
         return replace(self, sql=f"{side}.{self.sql}")
 
 
+_NUMBER = re.compile(r"[\s(]*[+-]?\d+[\s)]*")
+
+
+def _is_renamed(column: Column) -> bool:
+    """Whether SQL has another name for it, because the name is repeated."""
+    return not column.sql.endswith(q(column.name))
+
+
+def reject_metadata(attribute: Any) -> None:
+    # Clients of Spark 3.5 do not have this field.
+    if getattr(attribute, "is_metadata_column", False):
+        raise unsupported(f"the metadata column {attribute.unparsed_identifier}")
+
+
+def words_of(sql: str) -> set[str]:
+    """Names in the text that are not functions, strings or comments."""
+    return {
+        part.lower()
+        for match in _NAMES.finditer(sql)
+        if match["name"] and not match["call"]
+        for part in parts_of(match["name"])
+    }
+
+
 def parts_of(name: str) -> list[str]:
     """The parts of a name such as a.`b.c`."""
     return [
@@ -145,7 +170,10 @@ def literal(value: Any) -> str:
     if kind == "binary":
         return f"X'{content.hex()}'"
     if kind == "decimal":
-        size = f"{content.precision or 38}, {content.scale}"
+        # Older clients always send (10, 0), which the server then widens to fit.
+        digits = Decimal(content.value).as_tuple()
+        scale = max(content.scale, -int(digits.exponent))
+        size = f"{max(content.precision, len(digits.digits), scale)}, {scale}"
         return f"CAST({string(content.value)} AS DECIMAL({size}))"
     return _moment(kind, content)
 
@@ -200,8 +228,7 @@ class ExpressionConverter:
         return literal(value)
 
     def _unresolved_attribute(self, column: Any) -> str:
-        if column.is_metadata_column:
-            raise unsupported(f"the metadata column {column.unparsed_identifier}")
+        reject_metadata(column)
         return resolve(column.unparsed_identifier, self.columns, plan_id_of(column))
 
     def _unresolved_star(self, star: Any) -> str:
@@ -210,7 +237,10 @@ class ExpressionConverter:
         return "*"
 
     def _expression_string(self, value: Any) -> str:
-        return self.text(value.expression)
+        text = self.text(value.expression)
+        # It can be next to an operator, and can end in a comment.
+        end = "\n" if "--" in text else ""
+        return text if text.strip() == "*" else f"({text}{end})"
 
     def text(self, sql: str) -> str:
         """The user's own SQL, with columns whose name changed under their new name."""
@@ -219,6 +249,8 @@ class ExpressionConverter:
             name = match["name"]
             if name is None or match["call"]:
                 return match[0]
+            if name.upper() == "SELECT":
+                raise unsupported("a subquery in the text of an expression")
             parts = [part.lower() for part in parts_of(name)]
             is_column = any(c.name.lower() == parts[0] for c in self.columns)
             is_qualified = any(
@@ -234,6 +266,8 @@ class ExpressionConverter:
             column, fields = find(name, self.columns)
             if not is_qualified and column.sql.lower() == q(parts[0]):
                 return match[0]
+            if not fields and "struct" in sql.lower() and _is_renamed(column):
+                raise unsupported(f"a struct with the repeated column {name}")
             return ".".join([column.sql, *map(q, fields)])
 
         return _NAMES.sub(rename, sql)
@@ -259,6 +293,12 @@ class ExpressionConverter:
         if name in _RANDOM:
             raise unsupported(f"the function {name}")
         if name in ("struct", "named_struct"):
+            has_star = any(
+                a.WhichOneof("expr_type") == "unresolved_star"
+                for a in function.arguments
+            )
+            if has_star and any(map(_is_renamed, self.columns)):
+                raise unsupported("a struct of repeated columns")
             arguments = [self._field(argument) for argument in function.arguments]
         else:
             arguments = [self.convert(argument) for argument in function.arguments]
@@ -286,6 +326,11 @@ class ExpressionConverter:
             return f"({_PREFIXES[name]}{arguments[0]})"
         if name in _OPERATORS and len(arguments) == 2:
             return f"({arguments[0]} {_OPERATORS[name]} {arguments[1]})"
+        if name == "nth_value" and len(arguments) == 3:
+            nulls = {"true": " IGNORE NULLS", "false": ""}.get(arguments[2])
+            if nulls is None:
+                raise unsupported("nth_value() with this ignoreNulls")
+            return f"nth_value({arguments[0]}, {arguments[1]}){nulls}"
         if name == "in":
             return f"({arguments[0]} IN ({', '.join(arguments[1:])}))"
         if name == "when":
@@ -345,7 +390,8 @@ class ExpressionConverter:
 
     def _key(self, expression: Any) -> str:
         """Reject constants, which stand for a column's position in some places."""
-        if expression.WhichOneof("expr_type") == "literal":
+        text = expression.expression_string.expression
+        if expression.WhichOneof("expr_type") == "literal" or _NUMBER.fullmatch(text):
             raise unsupported("grouping or sorting by a constant")
         return self.convert(expression)
 

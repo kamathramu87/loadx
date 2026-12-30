@@ -64,17 +64,18 @@ starts with `loadx:`. The [common problems](../reference/common-problems.md) are
 `generate_sql()` raises an error instead of guessing. Write such a step with `spark.sql()`, or save its
 result as a table and read that:
 
-- Python UDFs, pandas functions and functions that take a `lambda`
+- Python UDFs and pandas functions
 - Rows made in Python with `createDataFrame()`, and files read by path
 - Random numbers
 - `rollup`, `cube` and `unpivot`
-- Options of functions such as `to_json()` and `from_json()`
+- On a dedicated cluster: functions that take a `lambda`, and options of `to_json()` and `from_json()`
 - Commands such as `INSERT`, and changes to Spark settings between steps
 - Temporary views created outside the table's function
+- Subqueries inside `expr()` or `filter()` text
+- `sortWithinPartitions()`, and `dropDuplicates()` on some columns after a sort. Use `row_number()` to choose a row
 
-It works on any compute: dedicated, shared and serverless. Shared and serverless compute use Spark
-Connect, which keeps your steps as you wrote them, so functions with a `lambda` and function options work
-there too. The finished script runs anywhere, including a SQL warehouse.
+It works on any compute: dedicated, shared and serverless. The finished script runs anywhere, including a
+SQL warehouse.
 
 ## Only the SCD2 load
 

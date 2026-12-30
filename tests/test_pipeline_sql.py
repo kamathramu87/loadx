@@ -363,6 +363,27 @@ def missing_columns(spark):
     return ids.unionByName(totals, allowMissingColumns=True)
 
 
+def text_beside_operators(spark):
+    either = f.expr("id = 1 OR id = 3 -- one of two")
+    rows = people(spark).filter(either & f.col("name").isNull())
+    others = people(spark).filter(~f.expr("id = 1 OR id = 3"))
+    more = f.expr("id + 1") * 2
+    return rows.union(others).select(more.alias("a"), f.expr("id + 1 AS b"))
+
+
+def decimal_constants(spark):
+    big, small = Decimal("12345678901.25"), Decimal("200.50")
+    rows = orders(spark).filter(f.col("amount") >= small)
+    return rows.select("amount", f.lit(big).cast("string"), f.lit(Decimal("0.05")))
+
+
+def table_read_after_a_step_like_it(spark):
+    def base():
+        return spark.sql("SELECT 1 AS id")
+
+    return base().union(spark.table("base_step"))
+
+
 def replaced_columns(spark):
     rows = people(spark).withColumns(
         {"ID": f.col("id") * 10, "name": f.concat("name", f.col("id").cast("string"))}
@@ -382,6 +403,9 @@ PIPELINES = [
     text_after_a_join,
     joins_on_names,
     stars,
+    text_beside_operators,
+    decimal_constants,
+    table_read_after_a_step_like_it,
     cleaned,
     missing_columns,
     replaced_columns,
@@ -421,6 +445,12 @@ PIPELINES = [
 ]
 
 
+NEEDS_CONNECT_4 = (
+    dataframe_steps_into_sql,
+    table_named_like_a_step,
+    formatted_values,
+    parameters,
+)
 WITH_PARAMETERS = (
     parameters,
     positional_parameters,
@@ -431,6 +461,8 @@ WITH_PARAMETERS = (
 
 @pytest.mark.parametrize("pipeline", PIPELINES)
 def test_query_gives_the_same_rows(spark, pipeline):
+    if is_connect(spark) and spark.version < "4" and pipeline in NEEDS_CONNECT_4:
+        pytest.skip("spark.sql() takes no DataFrames there, and no exact decimals")
     if pipeline in WITH_PARAMETERS:
         require_parameters(spark)
     with record(spark) as recording:
@@ -511,6 +543,30 @@ def sorted_duplicates(spark):
     return newest.dropDuplicates(["id"])
 
 
+def sorted_duplicates_further_down(spark):
+    newest = spark.sql("SELECT * FROM steps.orders ORDER BY day DESC")
+    renamed = newest.limit(3).withColumnRenamed("tags", "t").fillna(0)
+    return renamed.dropDuplicates(["id"])
+
+
+def changed_schema_of_a_view(spark):
+    try:
+        spark.catalog.setCurrentDatabase("steps")
+        spark.sql("SELECT id FROM people").createOrReplaceTempView("totals")
+    finally:
+        spark.catalog.setCurrentDatabase("default")
+    return spark.sql("SELECT * FROM totals")
+
+
+def subquery_in_text(spark):
+    spark.sql("SELECT 1 AS id").createOrReplaceTempView("totals")
+    return people(spark).filter("id IN (SELECT id FROM totals)")
+
+
+def constant_total_in_text(spark):
+    return people(spark).groupBy().agg(f.expr("1").alias("v"))
+
+
 def changed_schema(spark):
     try:
         spark.catalog.setCurrentDatabase("steps")
@@ -584,6 +640,10 @@ def test_connect_keeps_lambdas_and_options(spark, pipeline):
         (constant_total, "without an aggregate"),
         (limit_in_partitions, "depends on partitions"),
         (sorted_duplicates, "depends on partitions"),
+        (sorted_duplicates_further_down, "depends on partitions"),
+        (changed_schema_of_a_view, "current schema"),
+        (subquery_in_text, "cannot turn"),
+        (constant_total_in_text, "without an aggregate"),
         (changed_schema, "current schema"),
         (changed_settings, "changes Spark settings"),
         (repeated_columns, "repeated columns"),

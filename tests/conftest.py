@@ -5,6 +5,7 @@ import time
 from datetime import datetime
 from uuid import uuid4
 
+import pyspark
 import pytest
 from delta import configure_spark_with_delta_pip
 from filelock import FileLock
@@ -55,7 +56,10 @@ def spark(tmp_path_factory, worker_id):
             "org.apache.spark.sql.delta.catalog.DeltaCatalog",
         )
     )
-    builder = configure_spark_with_delta_pip(builder)
+    # PySpark 4 comes with the server of Spark Connect.
+    server = f"org.apache.spark:spark-connect_2.12:{pyspark.__version__}"
+    extra = [server] if remote and pyspark.__version__ < "4" else []
+    builder = configure_spark_with_delta_pip(builder, extra)
     if worker_id == "master":  # not running in parallel
         return start(builder)
 

@@ -43,6 +43,8 @@ jobs:
         include:
           - target: {python-version: "3.13", spark: "connect", command: test-connect}
             part: 1
+          - target: {python-version: "3.11", spark: "connect 3", command: test-connect-spark3}
+            part: 1
     name: test (python ${{ matrix.target.python-version }}, spark ${{ matrix.target.spark }}, part ${{ matrix.part }})
     env:
       UV_PYTHON: ${{ matrix.target.python-version }}
@@ -63,7 +65,7 @@ jobs:
           path: |
             ~/.ivy2
             ~/.ivy2.5.2
-          key: delta-jars-spark${{ matrix.target.spark }}-${{ hashFiles('uv.lock') }}
+          key: delta-jars-${{ matrix.target.command }}-${{ hashFiles('uv.lock') }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7

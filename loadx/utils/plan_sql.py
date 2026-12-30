@@ -39,6 +39,15 @@ _TRANSPARENT = (
     "RepartitionByExpression",
     "RebalancePartitions",
 )
+_KEEP_ORDER = (
+    *_TRANSPARENT,
+    "Project",
+    "Filter",
+    "Window",
+    "GlobalLimit",
+    "LocalLimit",
+    "View",
+)
 _JOINS = {
     "INNER",
     "CROSS",
@@ -264,7 +273,7 @@ class PlanConverter:
         return Query(text, child.columns)
 
     def _is_sorted(self, node: Any) -> bool:
-        while simple_name(node) in ("Project", "Filter", *_TRANSPARENT):
+        while simple_name(node) in _KEEP_ORDER:
             node = node.child()
         return simple_name(node) == "Sort"
 

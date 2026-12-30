@@ -75,6 +75,7 @@ class Recording:
     steps: list[Step] = field(default_factory=list)
     views: dict[str, DataFrame] = field(default_factory=dict)
     replaced_views: set[str] = field(default_factory=set)
+    view_settings: list[Any] = field(default_factory=list)
 
 
 @contextmanager
@@ -117,6 +118,7 @@ def record(spark: SparkSession) -> Iterator[Recording]:
             if name.lower() in recording.views:
                 recording.replaced_views.add(name.lower())
             recording.views[name.lower()] = self
+            recording.view_settings.append(_place(self.sparkSession))
 
         return run
 
@@ -167,6 +169,19 @@ def _settings(spark: Any) -> Any:
     return state.conf().getAllConfs(), place
 
 
+def _place(spark: Any) -> Any:
+    """What Spark Connect uses at once for a view, but only later for a query."""
+    zone = spark.conf.get("spark.sql.session.timeZone")
+    return spark.catalog.currentCatalog(), spark.catalog.currentDatabase(), zone
+
+
+def _changed_settings() -> ConfigurationError:
+    return ConfigurationError(
+        "The table's function changes Spark settings or the current schema between its "
+        "steps, which a script cannot do. Set them before calling generate_sql()"
+    )
+
+
 def _caller() -> str:
     """Name of the user's function that called spark.sql()."""
     frame = sys._getframe(1)
@@ -186,10 +201,7 @@ def to_query(rows: DataFrame, recording: Recording) -> str:
         raise ConfigurationError("generate_sql() needs spark.sql.caseSensitive=false")
     settings = _settings(spark)
     if any(s.text and s.settings != settings for s in recording.steps):
-        raise ConfigurationError(
-            "The table's function changes Spark settings or the current schema "
-            "between its steps, which a script cannot do. Set them before calling generate_sql()"
-        )
+        raise _changed_settings()
     query = builder(spark, recording).build(rows)
     # Spark checks the text, and a difference here means that a step was misread.
     try:
@@ -391,6 +403,8 @@ class _ConnectBuilder(_QueryBuilder):
                 "generate_sql() found temporary views that are created twice: "
                 f"{sorted(recording.replaced_views)}. Give each one its own name"
             )
+        if any(place != _place(spark) for place in recording.view_settings):
+            raise _changed_settings()
         self.client = spark.client
         self.steps: dict[int, Step] = {}
         for step in recording.steps:
@@ -398,6 +412,13 @@ class _ConnectBuilder(_QueryBuilder):
             self.steps.setdefault(self._relation(step.rows).common.plan_id, step)
         self.done: dict[int, ConnectQuery] = {}
         self.converter = ConnectConverter(self._schema, self._known, self._view)
+
+    def build(self, rows: DataFrame) -> str:
+        # Here tables are read by the name that the user gave, so no step can have it.
+        for frame in [rows, *self.recording.views.values()]:
+            text = str(self._relation(frame))
+            self.names |= {word.lower() for word in re.findall(r"\w+", text)}
+        return super().build(rows)
 
     def _relation(self, rows: Any) -> Any:
         return rows._plan.to_proto(self.client).root

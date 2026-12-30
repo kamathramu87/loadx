@@ -26,6 +26,8 @@ from loadx.utils.connect_expressions import (
     literal,
     parts_of,
     plan_id_of,
+    reject_metadata,
+    words_of,
 )
 from loadx.utils.delta import quote_identifier as q
 from loadx.utils.delta import sql_type
@@ -300,7 +302,8 @@ class ConnectConverter:
         query = self._select(relation, child, items)
         if by:
             return replace(query, text=f"{query.text}\nGROUP BY {', '.join(by)}")
-        if not any(map(_reads_rows, aggregate.aggregate_expressions)):
+        columns = {column.name.lower() for column in child.columns}
+        if not any(_reads_rows(e, columns) for e in aggregate.aggregate_expressions):
             raise unsupported("a total without an aggregate function")
         return query
 
@@ -462,8 +465,12 @@ def _item(converter: ExpressionConverter, expression: Any) -> tuple[str, int]:
     kind = expression.WhichOneof("expr_type")
     if kind == "alias":
         return converter.convert(expression.alias.expr), len(expression.alias.name)
-    sql = converter.convert(expression)
-    if kind == "expression_string":
+    if kind != "expression_string":
+        return converter.convert(expression), 1
+    sql = converter.text(expression.expression_string.expression)
+    if "--" in sql:
+        sql += "\n"
+    else:
         named = _ALIASED.fullmatch(sql)
         # Not the end of a cast, which has a closing bracket.
         if named:
@@ -476,8 +483,7 @@ def _same_column(expression: Any, child: ConnectQuery) -> Column | None:
     if expression.WhichOneof("expr_type") != "unresolved_attribute":
         return None
     attribute = expression.unresolved_attribute
-    if attribute.is_metadata_column:
-        raise unsupported(f"the metadata column {attribute.unparsed_identifier}")
+    reject_metadata(attribute)
     name = attribute.unparsed_identifier
     column, fields = find(name, child.columns, plan_id_of(attribute))
     # Spark names it as the user wrote it, which can be in another case.
@@ -500,22 +506,33 @@ def _using(
 
 
 def _is_sorted(relation: Any) -> bool:
+    """Whether a sort decides the order of the rows, through steps that keep it."""
     while True:
         kind = relation.WhichOneof("rel_type")
-        if kind == "sort":
+        message = getattr(relation, kind)
+        if kind == "sql":
+            # Only an ORDER BY of the whole query, which no bracket follows.
+            return bool(re.search(r"(?is)\border\s+by\b[^()]*$", message.query))
+        if kind == "with_relations":
+            relation = message.root
+        elif kind == "sort":
             return True
-        if kind not in (*_TRANSPARENT, "project", "filter", "with_columns", "drop"):
+        elif kind in ("aggregate", "deduplicate") or not hasattr(message, "input"):
             return False
-        relation = getattr(relation, kind).input
+        else:
+            relation = message.input
 
 
-def _reads_rows(expression: Any) -> bool:
+def _reads_rows(expression: Any, columns: set[str]) -> bool:
     """Whether a total has a function of the rows, as Spark requires for a column."""
-    text = str(_unaliased(expression))
+    expression = _unaliased(expression)
+    if expression.WhichOneof("expr_type") == "expression_string":
+        text = expression.expression_string.expression
+        return bool(words_of(text) & columns or re.search(r"(?i)\bcount\s*\(", text))
     return any(
-        part in text
+        part in str(expression)
         for part in ("unresolved_attribute", "unresolved_star", 'function_name: "count')
-    ) or bool(re.search(r"expression_string", text))
+    )
 
 
 def _fits(value: Any, data_type: DataType) -> bool:
