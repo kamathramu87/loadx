@@ -20,10 +20,12 @@ dbutils.library.restartPython()
 
 dbutils.widgets.text("schema", "workspace.loadx_demo")
 SCHEMA = dbutils.widgets.get("schema")
+if not SCHEMA.split(".")[-1].startswith("loadx_demo"):
+    raise ValueError("Use a schema of its own, with a name that starts with loadx_demo")
 spark.sql(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
 spark.sql(f"USE {SCHEMA}")
 
-# Start fresh: drop only the tables that this notebook makes.
+# Every run starts fresh: it deletes these eight tables from the demo schema.
 for table in [
     "orders", "customer_latest", "dim_customer", "dim_product", "page_views",
     "shipment", "customer_export", "dim_customer_daily",
@@ -160,7 +162,7 @@ keep("scd2_tuesday", history(), "customer_id", "valid_from")
 
 # COMMAND ----------
 
-# Tom is missing on Wednesday, so Tom's row is closed.
+# Tom is not in Wednesday's full list, so Tom's row is closed.
 summary = loader.load(
     wednesday, "dim_customer", business_keys="customer_id", validity_type="date"
 )

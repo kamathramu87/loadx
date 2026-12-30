@@ -20,7 +20,7 @@
 
 - Let's build that table. This is the notebook, with its real results.
 - Monday's export has three customers: Priya, Tom and Mei.
-- The loader that keeps history is called SCD2. We name the table, and the column that identifies a customer.
+- SCD2 is the load that keeps history. It needs a table name, the column that identifies a customer, and a date on every row.
 - The table does not exist yet, so loadx creates it, and adds a few columns of its own.
 - Valid from says when a row became true. Valid until says when it stopped. The year 9999 means: still true today.
 
@@ -36,8 +36,8 @@
 
 ## Wednesday: Tom is missing
 
-- On Wednesday, Tom is not in the export anymore. The account was deleted.
-- loadx notices that. It closes Tom's row on Wednesday, and marks it as deleted.
+- On Wednesday, the full customer list arrives again, but Tom is not on it.
+- So loadx treats that customer as deleted. It closes Tom's row on Wednesday, and marks it.
 - The row itself stays, so older reports can still find it.
 - Drawn as a timeline, this is the whole idea. Every customer is a line, and every change starts a new piece.
 - Pick any day, read straight down, and you see the customers as they were on that day.
@@ -45,7 +45,7 @@
 ## The report, fixed
 
 - Back to the sales report. Each order now looks up the customer row that was true on the day of the order.
-- That takes one extra condition in the join: the order date falls between valid from and valid until.
+- The join needs one extra condition. The order date must be on or after valid from, and before valid until.
 - And Monday reads the way it did on Monday. Mumbai 120, London 80, Singapore 50.
 - It will still say that next year, wherever Priya lives by then.
 
@@ -63,12 +63,12 @@
 - Products only need today's price. SCD1 updates the coffee beans from 12 to 14 dollars, and adds the grinder. The old price is not kept.
 - Tuesday's orders are sent again, with a correction. Overwrite replaces only Tuesday, and leaves Monday alone.
 - Page views never change once they happen. For those, use append. It adds the new ones. But run it twice, and they are in there twice.
-- And for shipments, the database sends a list of changes: update this one, delete that one, insert another. The CDC loader applies them in order.
+- And for shipments, the database sends a list of changes: update this one, delete that one, insert another. For each shipment, the CDC loader uses the latest change.
 
 ## Which one do I use?
 
 - So how do you choose? Ask what your source sends you, and whether you need the old values.
-- Full rows, and you need the past? Use SCD2. Full rows, and only today matters? Use SCD1.
+- You get rows, and need the past? Use SCD2. Only today matters? Use SCD1. And if you only get the changed rows, tell SCD2, so it does not close the rest.
 - Replacing a whole day, or a whole table? Overwrite. New events that never change? Append.
 - And if you get a list of inserts, updates and deletes, use CDC, with or without history.
 - Let's try one. A supplier's price list arrives every night, and finance asks what a price was last March. Which load is it?
@@ -79,12 +79,12 @@
 - For a daily job, you can write all of this down once, above a function.
 - The name of the table, its key, and how to write it. The function only returns the rows.
 - Then your job calls load, with the day. We ran all three days this way, and got the same history.
-- And if a team works only in SQL, loadx can write the same load as a SQL script.
+- And for a team that works only in SQL, loadx can write each day's load as a SQL script.
 
 ## Start with one table
 
 - So, remember three things.
 - A table that overwrites will forget. SCD2 keeps every version, with its dates.
 - One call does the load, and you can preview it first.
-- And bad data stops before it reaches your table.
-- Install loadx, pick one table that keeps losing its past, and load it twice. You will see the history appear.
+- Late files are refused, and you can set a limit that stops a broken export.
+- Install loadx, pick one table that keeps losing its past, and load two days of it. Where something changed, you will see both versions.
