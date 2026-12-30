@@ -4,10 +4,11 @@ For data engineers who already know SCD2. Every result on screen comes from `sho
 
 ## What loadx is
 
-- This is loadx: a PySpark library that loads Delta tables, on Databricks or any Spark with Delta.
-- You know SCD2, so you know the code behind it. Hash the columns. Compare with the active rows. Close the old version, insert the new one. Catch the deletes. Then merge.
-- With loadx, that is one call.
-- And history is only one way to load. There are loaders for SCD1, overwrite, append and change feeds, and they follow the same pattern.
+- loadx is a PySpark library for loading dimension and fact tables.
+- You choose the loading pattern, and loadx takes care of the Delta writes. So you do not have to worry about how the merges are done.
+- The patterns are easy to understand. Keep every version, update in place, replace, add, or apply a change feed.
+- Take SCD2. You know how much code it needs.
+- With loadx, it is one call.
 - In the next minutes, we load a table, set the options, go through every loader, and then put it all in a real project.
 
 ## Your first load
