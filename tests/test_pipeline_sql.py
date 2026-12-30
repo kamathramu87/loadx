@@ -479,11 +479,24 @@ def test_steps_without_sql_are_rejected(spark, pipeline, message):
         to_query(rows, recording)
 
 
-def test_commands_do_not_run(spark):
-    text = "-- Add a row\n INSERT INTO steps.people VALUES (7, 'x', 'y')"
+@pytest.mark.parametrize(
+    "text",
+    [
+        "-- Add a row\n INSERT INTO steps.people VALUES (7, 'x', 'y')",
+        "WITH q AS (SELECT 7, 'x', 'y') INSERT /* */ INTO steps.people SELECT * FROM q",
+        "FROM steps.people INSERT INTO steps.people SELECT 7, 'x', 'y'",
+    ],
+)
+def test_commands_do_not_run(spark, text):
     with record(spark), pytest.raises(ConfigurationError, match="command INSERT"):
         spark.sql(text)
     assert people(spark).filter("id = 7").isEmpty()
+
+
+def test_words_of_commands_in_text_are_allowed(spark):
+    with record(spark):
+        rows = spark.sql("SELECT 'INSERT INTO x' AS `delete from` -- merge into y")
+    assert rows.count() == 1
 
 
 def test_script_of_a_whole_pipeline_matches_load(spark, table):

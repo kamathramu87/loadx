@@ -43,6 +43,11 @@ _TOKENS = re.compile(
 
 # SHOW and DESCRIBE only read, for example to find the newest partition.
 _QUERIES = {"SELECT", "WITH", "FROM", "VALUES", "TABLE", "SHOW", "DESCRIBE", "DESC"}
+_WRITES = re.compile(
+    r"\b(?:INSERT\s+(?:INTO|OVERWRITE)|MERGE\s+(?:WITH\s+SCHEMA\s+EVOLUTION\s+)?INTO"
+    r"|DELETE\s+FROM|UPDATE\s+.+?\s+SET)\b",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 @dataclass
@@ -129,7 +134,12 @@ def _require_query(text: str) -> None:
     start = re.sub(r"^(?:\s|\(|--[^\n]*(?:\n|$)|/\*.*?\*/)+", "", text, flags=re.DOTALL)
     first = re.match(r"\w*", start)
     word = first[0].upper() if first else ""
-    if word not in _QUERIES:
+    # A write can also follow WITH or FROM. Strings and comments do not count.
+    code = _TOKENS.sub(lambda m: m[0] if m["word"] else " ", text)
+    write = _WRITES.search(code)
+    if write:
+        word = write[0].split()[0].upper()
+    if write or word not in _QUERIES:
         raise ConfigurationError(
             f"generate_sql() found the command {word} in the table's function. Only "
             "queries can be part of the script, so run it outside the function"
