@@ -9,6 +9,8 @@ Unreleased
   PySpark steps are converted. It works on
   classic Spark and on Spark Connect.
 - `SCD2Sql` has a `write` attribute, the same statement as `merge`.
+- `generate_scd2_sql()` creates a new table with its columns in the same order as `load()`, also
+  when the source has columns after its date.
 
 0.5.0 (2026-12-30)
 ------------------

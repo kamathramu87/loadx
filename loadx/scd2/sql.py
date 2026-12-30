@@ -121,6 +121,10 @@ def generate_scd2_sql(
     )
     t.validate_config(config)
     validate_script_columns(columns, config)
+    if config.source_type == SourceType.FULL:
+        # The order in which load() creates the table: it adds the date after its search
+        # for deleted rows.
+        columns = sorted(columns, key=lambda c: c == config.date_column)
     return SqlBuilder(source_table, target_table, columns, config).build()
 
 

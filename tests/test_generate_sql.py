@@ -320,3 +320,16 @@ def test_script_lists_all_statements_in_order(pair):
     text = str(script)
     assert text.index(script.create_table) < text.index(script.write)
     assert script.statements == [script.create_table, script.write]
+
+
+@pytest.mark.parametrize("source_type", ["full", "incremental"])
+def test_columns_after_the_snapshot_date(pair, source_type):
+    tables = pair(
+        "scd2",
+        "id int, d string, v string",
+        primary_key="id",
+        date_column="d",
+        source_type=source_type,
+    )
+    tables.load([(1, "2024-01-01", "a"), (2, "2024-01-01", "b")])
+    tables.load([(1, "2024-01-02", "c"), (3, "2024-01-02", "d")])
