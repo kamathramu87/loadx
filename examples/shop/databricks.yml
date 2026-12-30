@@ -1,0 +1,22 @@
+bundle:
+  name: shop-tables
+
+resources:
+  jobs:
+    shop_tables:
+      name: shop-tables
+      parameters:
+        - name: run_date
+          default: "{{job.trigger.time.iso_date}}"
+      schedule:
+        quartz_cron_expression: "0 0 5 * * ?"
+        timezone_id: UTC
+        pause_status: PAUSED
+      tasks:
+        - task_key: dim_customer
+          notebook_task:
+            notebook_path: ./dim_customer.py
+
+targets:
+  dev:
+    default: true
