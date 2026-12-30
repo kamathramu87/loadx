@@ -56,6 +56,7 @@ cause and run the load again.
 
 | Error or symptom | Cause | Fix |
 |---|---|---|
+| `'LoadSummary' object has no attribute 'show'`, or another DataFrame method | Since 0.5.0, loads return a [summary](../load/index.md#see-what-a-load-did) instead of a DataFrame. | Use `summary.table` where you used the result of `load()`. |
 | `Failed to find the data source: delta` | The Spark session has no Delta support. | Run on Databricks, or [set up Delta](https://docs.delta.io/latest/quick-start.html) in your session. |
 | `SCHEMA_NOT_FOUND` | loadx creates tables but not schemas. | Run `CREATE SCHEMA` first, or check the name. |
 | `must be an unquoted table identifier` | The table name has backticks, an empty part or more than three parts. | Pass `catalog.schema.table` without backticks. |

@@ -1,8 +1,8 @@
 Changelog
 =========
 
-Unreleased
-----------
+0.5.0 (2026-12-30)
+------------------
 
 - **Breaking:** `load()`, `CDCLoader.load_scd1()` and `load_scd2()` return a `LoadSummary`
   instead of a DataFrame, also with `@loadx.table`. It has the number of rows inserted, updated
