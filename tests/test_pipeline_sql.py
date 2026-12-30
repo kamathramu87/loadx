@@ -34,8 +34,10 @@ def tables(spark):
         df = spark.createDataFrame(rows, schema)
         df.write.format("delta").mode("overwrite").saveAsTable(f"steps.{name}")
     spark.sql("CREATE OR REPLACE VIEW steps.known AS SELECT id FROM steps.people")
+    spark.sql("CREATE OR REPLACE TABLE base_step USING delta AS SELECT 99 AS id")
     yield
     spark.sql("DROP SCHEMA steps CASCADE")
+    spark.sql("DROP TABLE base_step")
 
 
 def people(spark):
@@ -205,7 +207,134 @@ def require_parameters(spark):
         pytest.skip("This Spark session does not support query parameters")
 
 
+def swapped_names(spark):
+    spark.sql("SELECT 1 AS a, 2 AS b")
+    return spark.sql("SELECT 1 AS b, 2 AS a")
+
+
+def nested_casts(spark):
+    rows = spark.sql("SELECT named_struct('a', 1, 'b', 2) AS s, array('01') AS k")
+    return rows.selectExpr(
+        "CAST(s AS STRUCT<b:INT,a:INT>).a AS v", "CAST(k AS ARRAY<INT>) AS k"
+    )
+
+
+def ignored_nulls(spark):
+    by_day = Window.orderBy("day", f.desc("id"))
+    amount = "amount"
+    return orders(spark).select(
+        f.first(amount, ignorenulls=True).over(by_day).alias("first"),
+        f.last(amount, True).over(by_day).alias("last"),
+        f.last(amount).over(by_day).alias("plain"),
+        f.nth_value(amount, 1, True).over(by_day).alias("nth"),
+        f.expr("lag(amount) IGNORE NULLS OVER (ORDER BY day, id DESC)").alias("lag"),
+        f.lead(amount, 1, 0).over(by_day).alias("lead"),
+    )
+
+
+def ignored_nulls_in_groups(spark):
+    return orders(spark).groupBy("id").agg(f.max("day"), f.first("amount", True))
+
+
+def name_like_a_generated_one(spark):
+    rows = spark.sql("SELECT 1 AS id, 2 AS id, 3 AS id_2")
+    rows.createOrReplaceTempView("totals")
+    return spark.sql("SELECT id_2 FROM totals")
+
+
+def table_named_like_a_step(spark):
+    def base():
+        return spark.sql("SELECT 1 AS id")
+
+    return spark.sql("SELECT * FROM {x} UNION ALL SELECT * FROM base_step", x=base())
+
+
+def dropped_view(spark):
+    spark.sql("SELECT 1 AS id").createOrReplaceTempView("base_step")
+    spark.catalog.dropTempView("base_step")
+    return spark.sql("SELECT id FROM base_step")
+
+
+def formatted_values(spark):
+    return spark.sql(
+        "SELECT '{n:03d}' AS code, 1 - {minus} AS more, {text} AS text",
+        n=7,
+        minus=-1,
+        text="it's",
+    )
+
+
+def negative_parameter(spark):
+    return spark.sql(
+        "SELECT id FROM VALUES (1), (2) AS t(id) WHERE id > 0-:n", args={"n": -1}
+    )
+
+
+def changed_arguments(spark):
+    values = {"x": 1}
+    rows = spark.sql("SELECT :x AS v", args=values)
+    values["x"] = 2
+    return rows
+
+
+def common_functions(spark):
+    """Functions whose SQL Spark writes from their arguments, and other usual ones."""
+    joined = people(spark).join(orders(spark).withColumnRenamed("id", "key"))
+    return joined.select(
+        f.expr("nvl(name, 'none')").alias("nvl"),
+        f.expr("nvl2(name, amount, 0)").alias("nvl2"),
+        f.expr("nullif(id, key)").alias("nullif"),
+        f.expr("date_part('month', day)").alias("part"),
+        f.to_date(f.lit("02/01/2024"), "dd/MM/yyyy").alias("parsed"),
+        f.to_timestamp(f.col("day").cast("string"), "yyyy-MM-dd").alias("moment"),
+        f.expr("try_cast(name AS INT)").alias("cast"),
+        f.date_format("day", "yyyy-MM").alias("month"),
+        f.date_trunc("month", "day").alias("start"),
+        f.date_add("day", 3).alias("later"),
+        f.months_between("day", f.lit("2023-01-01")).alias("months"),
+        f.concat_ws("-", "id", "name").alias("joined"),
+        f.regexp_replace("name", r"\s+", " ").alias("replaced"),
+        f.regexp_extract("name", r"(\w)", 1).alias("letter"),
+        f.split("name", "n").alias("split"),
+        f.try_element_at("tags", f.lit(-1)).alias("tag"),
+        f.size("tags").alias("size"),
+        f.lit(1.5).alias("constant"),
+        f.round(f.col("amount") / 3, 2).alias("third"),
+        f.greatest("id", "key").alias("most"),
+        f.sha2("name", 256).alias("hash"),
+        f.lpad(f.col("id").cast("string"), 5, "0").alias("padded"),
+        f.col("name").like("%n%").alias("like"),
+        f.col("name").rlike("^B").alias("rlike"),
+        f.col("name").substr(1, 2).alias("part_of_name"),
+        f.initcap(f.lower("name")).alias("cased"),
+        f.array("id", "key").alias("ids"),
+        f.coalesce("the-city", f.lit("?")).alias("city"),
+        f.lit(None).cast("date").alias("nothing"),
+        (f.col("amount") * 2).cast("double").alias("double"),
+        f.col("day").between("2024-01-01", "2024-01-31").alias("january"),
+    )
+
+
+def outdated_arguments(spark):
+    """In a self join, one side of nvl() keeps the ids of the other."""
+    rows = people(spark).selectExpr("id", "nvl(name, 'none') AS name")
+    other = rows.selectExpr("id AS other_id", "nvl(name, 'x') AS other")
+    return rows.join(other, f.col("id") == f.col("other_id"))
+
+
 PIPELINES = [
+    swapped_names,
+    nested_casts,
+    ignored_nulls,
+    ignored_nulls_in_groups,
+    name_like_a_generated_one,
+    table_named_like_a_step,
+    dropped_view,
+    formatted_values,
+    negative_parameter,
+    changed_arguments,
+    common_functions,
+    outdated_arguments,
     sql_then_dataframe_steps,
     dataframe_steps_into_sql,
     temporary_view,
@@ -228,9 +357,17 @@ PIPELINES = [
 ]
 
 
+WITH_PARAMETERS = (
+    parameters,
+    positional_parameters,
+    negative_parameter,
+    changed_arguments,
+)
+
+
 @pytest.mark.parametrize("pipeline", PIPELINES)
 def test_query_gives_the_same_rows(spark, pipeline):
-    if pipeline in (parameters, positional_parameters):
+    if pipeline in WITH_PARAMETERS:
         require_parameters(spark)
     with record(spark) as recording:
         rows = pipeline(spark)
@@ -290,6 +427,28 @@ def table_from_elsewhere(spark):
     return spark.table("from_elsewhere")
 
 
+def options_left_out(spark):
+    options = {"ignoreNullFields": "false"}
+    return people(spark).select(f.to_json(f.struct("id"), options).alias("v"))
+
+
+def constant_total(spark):
+    return people(spark).groupBy().agg(f.lit(1).alias("v"))
+
+
+def limit_in_partitions(spark):
+    return people(spark).sortWithinPartitions("id").limit(1)
+
+
+def changed_settings(spark):
+    zone = spark.conf.get("spark.sql.session.timeZone")
+    try:
+        spark.conf.set("spark.sql.session.timeZone", "Asia/Tokyo")
+        return spark.sql("SELECT CAST(TIMESTAMP '2024-01-01 20:00:00Z' AS DATE) AS d")
+    finally:
+        spark.conf.set("spark.sql.session.timeZone", zone)
+
+
 def repeated_columns(spark):
     return people(spark).select("id", "id")
 
@@ -305,6 +464,10 @@ def repeated_columns(spark):
         (lambda_function, "cannot turn the function"),
         (view_from_elsewhere, "created outside"),
         (table_from_elsewhere, "created outside"),
+        (options_left_out, "cannot turn the expression"),
+        (constant_total, "without an aggregate"),
+        (limit_in_partitions, "this limit"),
+        (changed_settings, "changes Spark settings"),
         (repeated_columns, "repeated columns"),
     ],
 )
@@ -314,6 +477,13 @@ def test_steps_without_sql_are_rejected(spark, pipeline, message):
         rows = pipeline(spark)
     with pytest.raises(ConfigurationError, match=message):
         to_query(rows, recording)
+
+
+def test_commands_do_not_run(spark):
+    text = "-- Add a row\n INSERT INTO steps.people VALUES (7, 'x', 'y')"
+    with record(spark), pytest.raises(ConfigurationError, match="command INSERT"):
+        spark.sql(text)
+    assert people(spark).filter("id = 7").isEmpty()
 
 
 def test_script_of_a_whole_pipeline_matches_load(spark, table):

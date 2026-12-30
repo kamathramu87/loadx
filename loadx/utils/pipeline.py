@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import sys
 from contextlib import contextmanager
+from copy import copy
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -40,6 +41,10 @@ _TOKENS = re.compile(
 )
 
 
+# SHOW and DESCRIBE only read, for example to find the newest partition.
+_QUERIES = {"SELECT", "WITH", "FROM", "VALUES", "TABLE", "SHOW", "DESCRIBE", "DESC"}
+
+
 @dataclass
 class Step:
     """A DataFrame made by one step. `text` is set for `spark.sql()` steps."""
@@ -50,6 +55,7 @@ class Step:
     args: Any = None
     frames: dict[str, Any] = field(default_factory=dict)
     views: dict[str, DataFrame] = field(default_factory=dict)
+    settings: Any = None
 
 
 @dataclass
@@ -71,11 +77,13 @@ def record(spark: SparkSession) -> Iterator[Recording]:
             *a: Any,
             **kw: Any,
         ) -> DataFrame:
+            _require_query(sqlQuery)
             views = dict(recording.views)
             rows = original(self, sqlQuery, *a, **kw)
-            args = kw.get("args", a[0] if a else None)
+            # Copied, because the function may change them for its next query.
+            args = copy(kw.get("args", a[0] if a else None))
             frames = {k: v for k, v in kw.items() if k != "args"}
-            step = Step(_caller(), rows, sqlQuery, args, frames, views)
+            step = Step(_caller(), rows, sqlQuery, args, frames, views, _settings(self))
             recording.steps.append(step)
             return rows
 
@@ -116,6 +124,25 @@ def record(spark: SparkSession) -> Iterator[Recording]:
             setattr(owner, name, original)
 
 
+def _require_query(text: str) -> None:
+    """Stop before a command runs, as generating SQL must not change anything."""
+    start = re.sub(r"^(?:\s|\(|--[^\n]*(?:\n|$)|/\*.*?\*/)+", "", text, flags=re.DOTALL)
+    first = re.match(r"\w*", start)
+    word = first[0].upper() if first else ""
+    if word not in _QUERIES:
+        raise ConfigurationError(
+            f"generate_sql() found the command {word} in the table's function. Only "
+            "queries can be part of the script, so run it outside the function"
+        )
+
+
+def _settings(spark: Any) -> Any:
+    """The session's settings, such as its time zone. None on Spark Connect."""
+    if not hasattr(spark, "_jsparkSession"):
+        return None
+    return spark._jsparkSession.sessionState().conf().getAllConfs()
+
+
 def _caller() -> str:
     """Name of the user's function that called spark.sql()."""
     frame = sys._getframe(1)
@@ -134,9 +161,18 @@ def to_query(rows: DataFrame, recording: Recording) -> str:
             "generate_sql() needs a classic Spark session. It does not work with Spark "
             "Connect, which Databricks serverless and shared compute use"
         )
-    query = _QueryBuilder(rows.sparkSession, recording).build(rows)
+    spark = rows.sparkSession
+    if spark.conf.get("spark.sql.caseSensitive") == "true":
+        raise ConfigurationError("generate_sql() needs spark.sql.caseSensitive=false")
+    settings = _settings(spark)
+    if any(s.text and not s.settings.equals(settings) for s in recording.steps):
+        raise ConfigurationError(
+            "The table's function changes Spark settings between its steps, which a "
+            "script cannot do. Set them before calling generate_sql()"
+        )
+    query = _QueryBuilder(spark, recording).build(rows)
     # Spark checks the text, and a difference here means that a step was misread.
-    parsed = rows.sparkSession.sql(query)
+    parsed = spark.sql(query)
     if parsed.dtypes != rows.dtypes:
         raise ConfigurationError(
             "generate_sql() could not reproduce the columns of this table's function: "
@@ -148,10 +184,15 @@ def to_query(rows: DataFrame, recording: Recording) -> str:
 class _QueryBuilder:
     def __init__(self, spark: SparkSession, recording: Recording) -> None:
         self.recording = recording
-        self.converter = PlanConverter(spark._jvm, self._known)
+        self.converter = PlanConverter(spark, self._known)
         self.ctes: list[str] = []
         self.done: dict[int, Query] = {}
-        self.names: set[str] = set()
+        # Any word in the user's SQL may be a table that a step's name would hide.
+        self.names = {
+            word.lower()
+            for step in recording.steps
+            for word in re.findall(r"\w+", step.text or "")
+        }
         self.temporary = {
             row["viewName"].lower()
             for row in spark.sql("SHOW VIEWS").collect()
@@ -178,7 +219,11 @@ class _QueryBuilder:
             plan = _plan(step.rows)
             # Joining a DataFrame with itself gives one side new column ids.
             if plan.equals(node) or (
-                step.text is not None and node.resolved() and plan.sameResult(node)
+                step.text is not None
+                and node.resolved()
+                and plan.sameResult(node)
+                # sameResult() ignores names, and the columns are matched by position.
+                and [n for _, n in output(plan)] == [n for _, n in output(node)]
             ):
                 if index not in self.done:
                     if step.text is None and self._is_pending(index):
@@ -244,9 +289,11 @@ class _QueryBuilder:
                 return literal(next(positions))
             quoted = match[0][1:-1] if match[0].startswith("`") else None
             view = (word or quoted or "").lower()
+            if view in views or not self._reads(step, view):
+                return match[0]
             if view in step.views:
                 views[view] = step.views[view]
-            elif view in self.temporary and self._reads(step, view):
+            else:
                 raise ConfigurationError(
                     f"generate_sql() found the temporary view {view!r}, which was "
                     "created outside the table's function. Create it in a step"
@@ -265,7 +312,9 @@ class _QueryBuilder:
         return "WITH " + ",\n".join(ctes) + f"\nSELECT * FROM (\n{text}\n)"
 
     def _reads(self, step: Step, view: str) -> bool:
-        """Whether the word is really the view, not a column with the same name."""
+        """Whether the word is a temporary view, not a table or column of that name."""
+        if view not in step.views and view not in self.temporary:
+            return False
         plan = _plan(step.rows).toString().lower()
         return f"view (`{view}`" in plan
 
@@ -281,7 +330,8 @@ class _QueryBuilder:
             def format_field(self, value: Any, spec: str) -> str:
                 if hasattr(value, "sparkSession"):
                     return builder._frame(value).source
-                return literal(value)
+                # As PySpark fills them in, which keeps other values as plain text.
+                return format(string(value) if isinstance(value, str) else value, spec)
 
         return Frames().vformat(text, (), frames)
 
@@ -297,11 +347,12 @@ def literal(value: Any) -> str:
     if isinstance(value, bool):
         return str(value).lower()
     if isinstance(value, int):
-        return str(value)
+        # A minus sign could otherwise join another one and start a comment.
+        return f"({value})" if value < 0 else str(value)
     if isinstance(value, float):
         return f"double({string(str(value))})"
     if isinstance(value, Decimal) and value.is_finite():
-        return f"{value:f}BD"
+        return f"({value:f}BD)" if value.is_signed() else f"{value:f}BD"
     if isinstance(value, str):
         return string(value)
     if isinstance(value, datetime):

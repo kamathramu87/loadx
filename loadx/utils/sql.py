@@ -6,6 +6,7 @@ that supplies the rows. A failed check raises an error that starts with "loadx:"
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, TypeVar
 
@@ -32,6 +33,16 @@ class LoadSql:
     create_table: str
     write: str
     preview: str
+
+    def __post_init__(self) -> None:
+        # A step with the name of the table would be read in its place.
+        table = re.match(r"CREATE TABLE IF NOT EXISTS `(\w+)` ", self.create_table)
+        steps = re.findall(r"\b(loadx_\w+) AS \(", self.write)
+        if table and table[1].lower() in steps:
+            raise ConfigurationError(
+                f"The table name {table[1]!r} is reserved for a step of the script. "
+                "Add its schema to the name"
+            )
 
     @property
     def statements(self) -> list[str]:

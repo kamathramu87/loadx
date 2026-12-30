@@ -62,12 +62,15 @@ starts with `loadx:`. The [common problems](../reference/common-problems.md) are
 ## Steps that cannot become SQL
 
 `generate_sql()` raises an error instead of guessing. Write such a step with `spark.sql()`, or save its
-result as a table and read that:
+result as a table and read that. It also checks that Spark reads each converted expression as the
+original one:
 
 - Python UDFs, pandas functions and functions that take a `lambda`
 - Rows made in Python with `createDataFrame()`, and files read by path
 - Random numbers
 - `rollup`, `cube` and `unpivot`
+- Options of functions such as `to_json()` and `from_json()`
+- Commands such as `INSERT`, and changes to Spark settings between steps
 - Temporary views created outside the table's function
 
 Spark Connect is not supported, which includes Databricks serverless and shared compute. Generate the
@@ -101,7 +104,9 @@ Use the same script for every load. The table matches what `load()` writes, incl
 - **Types are not converted.** Columns must have the types of the target, with struct fields in
   the same order. Only the size of integers and the number of digits before the decimal point
   may differ. Cast other columns in a view and load from that.
-- **Extra columns in the table** are left null for new rows instead of being rejected.
+- **Extra columns in a table with history** are left null for new rows instead of being rejected.
+- **Spark settings.** Run the script with the settings it was generated with, such as the time zone, and
+  keep the default `spark.sql.storeAssignmentPolicy`.
 - **A change feed after snapshots.** The script holds the date of the last snapshot that `load()` wrote.
   Generate it again after loading another one.
 

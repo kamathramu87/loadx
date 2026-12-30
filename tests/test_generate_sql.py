@@ -127,6 +127,40 @@ def test_overwrite_keeps_rows_outside_the_slice(spark, pair):
         spark.sql(script.write).collect()
 
 
+def test_overwrite_replaces_every_partition(spark, pair):
+    tables = pair("overwrite", schema="v string, p int")
+    for table in (tables.expected, tables.actual):
+        spark.sql(
+            f"CREATE TABLE {table.name} (v string, p int) USING delta PARTITIONED BY (p)"
+        )
+    tables.load([("old", 1), ("old", 2)])
+    spark.conf.set("spark.sql.sources.partitionOverwriteMode", "dynamic")
+    try:
+        tables.load([("new", 1)])
+    finally:
+        spark.conf.unset("spark.sql.sources.partitionOverwriteMode")
+
+
+@pytest.mark.parametrize(
+    ("strategy", "options"), [("append", {}), ("scd1", {"primary_key": "id"})]
+)
+def test_other_columns_in_the_table_are_rejected(spark, pair, strategy, options):
+    tables = pair(strategy, **options)
+    tables.load([row(1, "A")])
+    spark.sql(f"ALTER TABLE {tables.actual.name} ADD COLUMNS (z int)")
+    with pytest.raises(DataValidationError, match="Missing in source"):
+        tables.script([row(1, "A")])
+
+
+def test_names_of_the_script_cannot_be_the_table(spark):
+    @loadx.table(name="loadx_input", write_strategy="scd1", primary_key="id")
+    def rows():
+        return spark.sql("SELECT 1 AS id")
+
+    with pytest.raises(ConfigurationError, match="reserved for a step"):
+        rows.generate_sql()
+
+
 def test_overwrite_uses_the_order_of_the_table(spark, pair):
     tables = pair("overwrite", schema="b string, a string", replace_where="true")
     for table in (tables.expected, tables.actual):

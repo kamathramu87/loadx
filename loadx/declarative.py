@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Generic, ParamSpec
 
 from loadx.append.loader import AppendLoader
 from loadx.append.sql import generate_append_sql
+from loadx.cdc.config import DEFAULT_OPERATION_COLUMN
 from loadx.cdc.loader import CDCLoader
 from loadx.cdc.sql import generate_cdc_scd1_sql, generate_cdc_scd2_sql
 from loadx.exceptions import (
@@ -170,11 +171,17 @@ class Table(Generic[P]):
             columns = _without(columns, options.pop("non_copy_fields", None))
         elif self.write_strategy == WriteStrategy.CDC_SCD2 and exists:
             options["last_snapshot"] = read_last_snapshot(spark, self.name)
-        elif self.write_strategy == WriteStrategy.OVERWRITE and exists:
-            # Replacing a slice inserts by position, so the table decides the order.
+        elif exists:
             target = spark.table(table).columns
-            validate_same_columns(columns, target)
-            columns = target
+            stored = columns
+            if self.write_strategy == WriteStrategy.CDC_SCD1:
+                operation = options.get("operation_column", DEFAULT_OPERATION_COLUMN)
+                stored = [c for c in columns if c != operation]
+                stored = _without(stored, options.get("non_copy_fields"))
+            validate_same_columns(stored, target)
+            if self.write_strategy == WriteStrategy.OVERWRITE:
+                # Its rows are inserted by position, so the table decides the order.
+                columns = target
         generate = _SQL_GENERATORS[self.write_strategy]
         script = generate(INPUT, self.name, columns, **options)
         return with_query(script, query, rows.schema)
