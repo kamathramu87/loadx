@@ -3,10 +3,6 @@
 Use `run_sql_files()` to write a transformation as a list of SQL files. Each file is a `SELECT` that
 reads the files before it by name, and loadx writes the result.
 
-!!! note "Not in version 0.6.0"
-
-    `run_sql_files()` comes with the next release.
-
 ```sql
 -- sql/01_paid_orders.sql
 SELECT customer_id, amount
