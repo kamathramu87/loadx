@@ -87,6 +87,7 @@ nav:
       - Declare a table: load/declare.md
   - Guides:
       - Build a table in steps: guides/steps.md
+      - Run SQL files: guides/sql-files.md
       - Load past snapshots: guides/history-load.md
       - Add new columns: guides/new-columns.md
       - Generate SQL: guides/generate-sql.md
@@ -106,4 +107,5 @@ nav:
           - AppendLoader: api/append/loader.md
           - CDCLoader: api/cdc/loader.md
           - loadx.table: api/declarative.md
+          - run_sql_files: api/sql_files.md
           - LoadSummary: api/summary.md
