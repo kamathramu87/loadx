@@ -67,6 +67,13 @@ Put a DataFrame into a query by name:
 spark.sql("SELECT * FROM {people} WHERE name IS NOT NULL", people=clean_names(rows))
 ```
 
+Spark Connect 3.5 does not accept DataFrames there. Use a temporary view instead:
+
+```python
+clean_names(rows).createOrReplaceTempView("people")
+spark.sql("SELECT * FROM people WHERE name IS NOT NULL")
+```
+
 ## Save a slow step
 
 Spark may run the steps several times in one load. Give a slow or shared step its own table,
