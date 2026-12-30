@@ -1,7 +1,7 @@
-"""Run a flow of SQL files, where each file makes a view that later files read.
+"""Run a flow of SQL files, where each file is a step that later files read by name.
 
-The views are not created. Each file becomes a named step of one query, so tables cannot
-read each other's views, and parameters and `generate_sql()` work.
+No view is created. Each file becomes a named step of one query, so tables cannot read
+each other's steps, and parameters and `generate_sql()` work.
 """
 
 from __future__ import annotations
@@ -28,6 +28,8 @@ _TOKEN = re.compile(
     r"""|\w+|(?P<unclosed>['"`])|.""",
     re.DOTALL,
 )
+# Numbers that only keep the files in order, such as 01_ in 01_paid_orders.sql.
+_ORDER_PREFIX = re.compile(r"^\d+[_\-. ]+")
 _COMMENT_EDGE = re.compile(r"/\*|\*/")
 _QUERIES = {"SELECT", "WITH", "FROM", "VALUES", "TABLE"}
 _HEADERS = {
@@ -51,10 +53,10 @@ class _Token:
 
 @dataclass(frozen=True)
 class _Step:
-    """The query of one file. `view` is None for a plain query."""
+    """The query of one file. Only a plain last query has no name."""
 
     path: Path
-    view: str | None
+    name: str | None
     query: str
     first_line: int
 
@@ -66,9 +68,10 @@ def run_sql_files(
 ) -> DataFrame:
     """Run SQL files in order and return the rows of the last one.
 
-    Each file holds one `CREATE [OR REPLACE] TEMP VIEW name AS` query, which can read the
-    views of the files before it. The last file can also be a plain query. The files are
-    joined into one query, so no view is created in the Spark session.
+    Each file holds one query, which can read the files before it by name. The name is
+    the file's, without a number in front: `paid_orders` for `01_paid_orders.sql`. A
+    file can also start with `CREATE [OR REPLACE] TEMP VIEW name AS` to set the name.
+    The files are joined into one query, so no view is created in the Spark session.
 
     Args:
         spark: The Spark session.
@@ -81,7 +84,8 @@ def run_sql_files(
         The rows of the last file, for example to return from a `loadx.table` function
 
     Raises:
-        ConfigurationError: When there are no files, or a file is not one such statement
+        ConfigurationError: When there are no files, a file is not one query, or two
+            files have the same name
 
     Example:
         ```python
@@ -100,10 +104,11 @@ def run_sql_files(
     """
     if isinstance(files, (str, os.PathLike)):
         raise ConfigurationError("files must be a list of paths, not one path")
-    steps = [_read(Path(file)) for file in files]
-    if not steps:
+    paths = [Path(file) for file in files]
+    if not paths:
         raise ConfigurationError("files must have at least one path")
-    _validate_views(steps)
+    steps = [_read(path, is_last=path is paths[-1]) for path in paths]
+    _validate_names(steps)
     query, first_lines = _join(steps)
     try:
         return spark.sql(query, args=args)
@@ -112,13 +117,13 @@ def run_sql_files(
         raise
 
 
-def _read(path: Path) -> _Step:
+def _read(path: Path, is_last: bool) -> _Step:
     # Editors on Windows can start a file with a byte order mark.
     text = path.read_text(encoding="utf-8-sig")
     tokens = _one_statement(path, list(_tokens(path, text)))
-    view = None
+    name = None
     if tokens[0].word == "CREATE":
-        view, tokens = _split_header(path, tokens)
+        name, tokens = _split_header(path, tokens)
     first = next((t.word for t in tokens if t.text != "("), "")
     if first not in _QUERIES:
         _fail(
@@ -127,10 +132,23 @@ def _read(path: Path) -> _Step:
             "run here, and loadx writes the table",
         )
     _validate_parentheses(path, tokens)
+    if name is None and not is_last:
+        name = _file_name(path)
     start = tokens[0].start
     # Up to the last token, which leaves out a comment that would hide what follows.
     query = text[start : tokens[-1].end]
-    return _Step(path, view, query, first_line=text.count("\n", 0, start) + 1)
+    return _Step(path, name, query, first_line=text.count("\n", 0, start) + 1)
+
+
+def _file_name(path: Path) -> str:
+    name = _ORDER_PREFIX.sub("", path.stem)
+    if not re.fullmatch(r"\w+", name) or name.isdecimal():
+        _fail(
+            path,
+            "needs a name that later files can read. Use letters, digits and underscores, "
+            f"or start the file with {_FORM}",
+        )
+    return name
 
 
 def _tokens(path: Path, text: str) -> Iterator[_Token]:
@@ -164,7 +182,7 @@ def _one_statement(path: Path, tokens: list[_Token]) -> list[_Token]:
     if not tokens:
         _fail(path, "is empty")
     if any(token.text == ";" for token in tokens):
-        _fail(path, "has more than one statement. Put each view in its own file")
+        _fail(path, "has more than one statement. Put each query in its own file")
     return tokens
 
 
@@ -194,22 +212,17 @@ def _validate_parentheses(path: Path, tokens: list[_Token]) -> None:
         _fail(path, "has parentheses that do not match")
 
 
-def _validate_views(steps: list[_Step]) -> None:
+def _validate_names(steps: list[_Step]) -> None:
     files: dict[str, Path] = {}
-    for step in steps[:-1]:
-        if step.view is None:
-            _fail(
-                step.path, f"must start with {_FORM}. Only the last file can do without"
-            )
     for step in steps:
-        if step.view is None:
+        if step.name is None:
             continue
-        other = files.setdefault(step.view.lower(), step.path)
+        other = files.setdefault(step.name.lower(), step.path)
         if other is not step.path:
             _fail(
                 step.path,
-                f"creates the view {step.view!r} again, after {other}. "
-                "Give each one its own name",
+                f"has the name {step.name!r}, which {other} already has. "
+                "Give each file its own name",
             )
 
 
@@ -217,13 +230,13 @@ def _join(steps: list[_Step]) -> tuple[str, list[int]]:
     """One query with every step, and the line where the query of each step starts."""
     query, first_lines = "", []
     for step in steps:
-        if step.view is None:
+        if step.name is None:
             query += "\nSELECT * FROM (\n"
         else:
-            query += f"{',' if query else 'WITH'}\n{quote_identifier(step.view)} AS (\n"
+            query += f"{',' if query else 'WITH'}\n{quote_identifier(step.name)} AS (\n"
         first_lines.append(query.count("\n") + 1)
         query += f"{step.query}\n)"
-    last = steps[-1].view
+    last = steps[-1].name
     if last is not None:
         query += f"\nSELECT * FROM {quote_identifier(last)}"
     return query, first_lines

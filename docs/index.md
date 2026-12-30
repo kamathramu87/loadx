@@ -64,6 +64,5 @@ Not sure? See [choose a strategy](load/index.md).
   [append](load/append.md) adds the rows again.
 - **Bad data stops early.** Null keys, conflicting rows and late snapshots raise an error
   before any row is written.
-- **Your SQL files work as they are.** loadx can [run a flow of temporary views](guides/sql-files.md)
-  and load the result.
+- **Write it in SQL files.** loadx can [run them in order](guides/sql-files.md) and load the result.
 - **No Python needed to run it.** loadx can [write a load as SQL](guides/generate-sql.md).

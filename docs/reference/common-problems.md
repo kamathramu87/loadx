@@ -62,7 +62,7 @@ cause and run the load again.
 | `must be an unquoted table identifier` | The table name has backticks, an empty part or more than three parts. | Pass `catalog.schema.table` without backticks. |
 | `Empty dataframe, exiting ... load` | The source has no rows. | Check the filter or path that produced it. To skip empty batches, catch `EmptyDataExceptionError`. |
 | `TABLE_OR_VIEW_NOT_FOUND` when running `script.preview` | The preview reads the target table, which does not exist yet. | Run the first statement of the script to create it, or run the full load. |
-| `AMBIGUOUS_ALIAS_IN_NESTED_CTE` from `run_sql_files()` | On Spark 3.5, a file has a `WITH` step with the same name as the view of an earlier file. | Rename the `WITH` step. |
+| `AMBIGUOUS_ALIAS_IN_NESTED_CTE` from `run_sql_files()` | On Spark 3.5, a file has a `WITH` step with the same name as an earlier file or its view. | Rename the `WITH` step. |
 | `loadx: ...` when running generated SQL | The script found invalid source or target data. | The text after `loadx:` names the problem. The causes are the same as above. |
 
 </div>

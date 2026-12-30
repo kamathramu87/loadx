@@ -73,7 +73,7 @@ The decorator and `primary_key` work in a similar way. These parts differ:
 ## Next
 
 - [Build a table in steps](../guides/steps.md) when the query is complex.
-- [Run SQL files](../guides/sql-files.md) if you have a flow of temporary views.
+- [Run SQL files](../guides/sql-files.md) if you write each step in its own file.
 - [Generate SQL](../guides/generate-sql.md) for the whole load.
 
 Signatures and types are in the [API reference](../api/declarative.md).

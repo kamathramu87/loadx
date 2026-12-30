@@ -1,7 +1,7 @@
 # Run SQL files
 
-Use `run_sql_files()` when a transformation is a list of SQL files, where each file creates a
-temporary view that the next ones read. The files stay as they are, and loadx writes the result.
+Use `run_sql_files()` to write a transformation as a list of SQL files. Each file is a `SELECT` that
+reads the files before it by name, and loadx writes the result.
 
 !!! note "Not in version 0.6.0"
 
@@ -9,7 +9,6 @@ temporary view that the next ones read. The files stay as they are, and loadx wr
 
 ```sql
 -- sql/01_paid_orders.sql
-CREATE OR REPLACE TEMP VIEW paid_orders AS
 SELECT customer_id, amount
 FROM silver.orders
 WHERE order_date <= :run_date
@@ -17,7 +16,6 @@ WHERE order_date <= :run_date
 
 ```sql
 -- sql/02_customer_spend.sql
-CREATE OR REPLACE TEMP VIEW customer_spend AS
 SELECT customer_id, SUM(amount) AS spent
 FROM paid_orders
 GROUP BY customer_id
@@ -59,19 +57,32 @@ The rows of the last file go into the table. [Preview](../load/index.md#preview-
 
 ## Rules
 
-- **Order:** files run in the order of the list, and can only read the views of files before them.
-- **Content:** each file has one `CREATE [OR REPLACE] TEMP VIEW name AS` query. The last file can also
-  be a plain query.
+- **Order:** files run in the order of the list, and can only read the files before them.
+- **Names:** a file is read by its name, without a number in front: `paid_orders` for
+  `01_paid_orders.sql`. Use letters, digits and underscores.
+- **Content:** each file has one query, such as `SELECT` or `WITH ... SELECT`.
 - **Not allowed:** other statements, such as `SET`, `INSERT` or `MERGE`, more than one statement in a
-  file, and two views with the same name. The error names the file.
+  file, and two files with the same name. The error names the file.
 - **Parameters:** every file can use the values in `args`, such as `:run_date`.
 - **Paths:** relative paths start at the working directory. In a Databricks notebook, that is the
   notebook's folder.
 - **Source tables:** write them with their schema, such as `silver.orders`. A name without one can also
   match a temporary view that is still in the session.
 
-No view is created. loadx joins the files into one query, with a `WITH` step for each, so tables cannot
-read each other's views.
+loadx joins the files into one query, with a `WITH` step for each. Nothing is left in the session, so
+tables cannot read each other's steps.
+
+## Files that create temporary views
+
+Files that start with `CREATE TEMP VIEW` or `CREATE OR REPLACE TEMP VIEW` work as they are:
+
+```sql
+CREATE OR REPLACE TEMP VIEW paid_orders AS
+SELECT customer_id, amount FROM silver.orders
+```
+
+loadx takes the name from that line instead of the file, and does not create the view. You can mix both
+kinds of files.
 
 ## Look at a step
 
