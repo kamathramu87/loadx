@@ -1,5 +1,4 @@
 FROM mcr.microsoft.com/devcontainers/python:1-3.11-bullseye
 
-# Install necessary packages
-RUN apt-get update && apt-get install -y wget openjdk-11-jre
-ENV JAVA_HOME=/usr/lib/jvm/java-11-openjdk-arm64/
+# Java 17 runs both PySpark 3.5 and 4. It is found on the PATH, so this works on Intel and ARM.
+RUN apt-get update && apt-get install -y wget openjdk-17-jre-headless
