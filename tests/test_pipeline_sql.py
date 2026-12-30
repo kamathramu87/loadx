@@ -440,6 +440,19 @@ def limit_in_partitions(spark):
     return people(spark).sortWithinPartitions("id").limit(1)
 
 
+def sorted_duplicates(spark):
+    newest = orders(spark).orderBy(f.desc("day")).filter("id > 0")
+    return newest.dropDuplicates(["id"])
+
+
+def changed_schema(spark):
+    try:
+        spark.catalog.setCurrentDatabase("steps")
+        return spark.sql("SELECT id FROM people")
+    finally:
+        spark.catalog.setCurrentDatabase("default")
+
+
 def changed_settings(spark):
     zone = spark.conf.get("spark.sql.session.timeZone")
     try:
@@ -466,7 +479,9 @@ def repeated_columns(spark):
         (table_from_elsewhere, "created outside"),
         (options_left_out, "cannot turn the expression"),
         (constant_total, "without an aggregate"),
-        (limit_in_partitions, "this limit"),
+        (limit_in_partitions, "depends on partitions"),
+        (sorted_duplicates, "depends on partitions"),
+        (changed_schema, "current schema"),
         (changed_settings, "changes Spark settings"),
         (repeated_columns, "repeated columns"),
     ],

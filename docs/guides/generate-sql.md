@@ -105,7 +105,9 @@ Use the same script for every load. The table matches what `load()` writes, incl
   the same order. Only the size of integers and the number of digits before the decimal point
   may differ. Cast other columns in a view and load from that.
 - **Extra columns in a table with history** are left null for new rows instead of being rejected.
+- **The function is run.** Do not write tables in it, as that would happen when the script is generated.
 - **Spark settings.** Run the script with the settings it was generated with, such as the time zone, and
+  in the same schema if a query names tables without one. Also
   keep the default `spark.sql.storeAssignmentPolicy`.
 - **A change feed after snapshots.** The script holds the date of the last snapshot that `load()` wrote.
   Generate it again after loading another one.

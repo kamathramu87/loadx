@@ -50,6 +50,21 @@ _JOINS = {
 }
 
 
+SORTED_DUPLICATES = (
+    "dropDuplicates() after a sort, which keeps a row that depends on partitions,"
+)
+SORTED_PARTITIONS = "sortWithinPartitions(), whose effect depends on partitions,"
+
+
+def one_row_per(keys: list[str], names: list[str], source: str) -> str:
+    by = ", ".join(keys)
+    return f"""SELECT {", ".join(names)} FROM (
+  SELECT *, row_number() OVER (PARTITION BY {by} ORDER BY {by}) AS loadx_number
+  FROM {source}
+)
+WHERE loadx_number = 1"""  # noqa: S608 -- all identifiers are quoted
+
+
 class Query(NamedTuple):
     """A SELECT, or the name of something to select from, and its columns.
 
@@ -208,14 +223,16 @@ class PlanConverter:
         keys = {a.exprId().id() for a in items(node.keys())}
         if keys >= {key for key, _ in child.columns}:
             return self._all(child, "", "SELECT DISTINCT")
-        by = ", ".join(child.names[k] for k in sorted(keys))
-        names = ", ".join(child.names.values())
-        text = f"""SELECT {names} FROM (
-  SELECT *, row_number() OVER (PARTITION BY {by} ORDER BY {by}) AS loadx_number
-  FROM {child.source}
-)
-WHERE loadx_number = 1"""  # noqa: S608 -- all identifiers are quoted
+        if self._is_sorted(node.child()):
+            raise unsupported(SORTED_DUPLICATES)
+        by = [child.names[k] for k in sorted(keys)]
+        text = one_row_per(by, list(child.names.values()), child.source)
         return Query(text, child.columns)
+
+    def _is_sorted(self, node: Any) -> bool:
+        while simple_name(node) in ("Project", "Filter", *_TRANSPARENT):
+            node = node.child()
+        return simple_name(node) == "Sort"
 
     def _join(self, node: Any) -> Query:
         kind = node.joinType().sql()
@@ -260,6 +277,8 @@ WHERE loadx_number = 1"""  # noqa: S608 -- all identifiers are quoted
         return Query(f"\n{operator}\n".join(parts), list(zip(ids, names, strict=True)))
 
     def _sort(self, node: Any) -> Query:
+        if not getattr(node, "global")():
+            raise unsupported(SORTED_PARTITIONS)
         child = self.convert(node.child())
         order = []
         for item in items(node.order()):
@@ -267,17 +286,11 @@ WHERE loadx_number = 1"""  # noqa: S608 -- all identifiers are quoted
             value = self.expression(item.child(), child.names)
             nulls = item.nullOrdering().sql()
             order.append(f"{value} {item.direction().sql()} {nulls}")
-        by = "ORDER BY" if getattr(node, "global")() else "SORT BY"
-        return self._all(child, f"{by} {', '.join(order)}")
+        return self._all(child, f"ORDER BY {', '.join(order)}")
 
     def _globallimit(self, node: Any) -> Query:
         inner = node.child()
-        ordered = inner.child()
-        if simple_name(inner) != "LocalLimit" or (
-            # Its result depends on the partitions, which SQL does not keep.
-            simple_name(ordered) == "Sort"
-            and not getattr(ordered, "global")()
-        ):
+        if simple_name(inner) != "LocalLimit":
             raise unsupported("this limit")
         # In the same SELECT as a sort, which would otherwise have no effect.
         child = self.convert(inner.child())

@@ -147,10 +147,14 @@ def _require_query(text: str) -> None:
 
 
 def _settings(spark: Any) -> Any:
-    """The session's settings, such as its time zone. None on Spark Connect."""
+    """What the meaning of a query depends on, such as the schema and time zone."""
     if not hasattr(spark, "_jsparkSession"):
+        # Spark Connect only reads a query when it is used, with the last settings.
         return None
-    return spark._jsparkSession.sessionState().conf().getAllConfs()
+    state = spark._jsparkSession.sessionState()
+    manager = state.catalogManager()
+    place = (manager.currentCatalog().name(), *manager.currentNamespace())
+    return state.conf().getAllConfs(), place
 
 
 def _caller() -> str:
@@ -175,10 +179,10 @@ def to_query(rows: DataFrame, recording: Recording) -> str:
     if spark.conf.get("spark.sql.caseSensitive") == "true":
         raise ConfigurationError("generate_sql() needs spark.sql.caseSensitive=false")
     settings = _settings(spark)
-    if any(s.text and not s.settings.equals(settings) for s in recording.steps):
+    if any(s.text and s.settings != settings for s in recording.steps):
         raise ConfigurationError(
-            "The table's function changes Spark settings between its steps, which a "
-            "script cannot do. Set them before calling generate_sql()"
+            "The table's function changes Spark settings or the current schema "
+            "between its steps, which a script cannot do. Set them before calling generate_sql()"
         )
     query = _QueryBuilder(spark, recording).build(rows)
     # Spark checks the text, and a difference here means that a step was misread.
