@@ -2,7 +2,8 @@
 # MAGIC %md
 # MAGIC # A tour of loadx
 # MAGIC Runs every load in the loadx video and returns what each one showed.
-# MAGIC The tables go in a schema of their own, `loadx_demo`. The shop and its people are made up.
+# MAGIC The tables go in a schema of their own, `loadx_demo`. Each run drops and creates them again,
+# MAGIC so don't keep your own data in that schema. The shop and its people are made up.
 
 # COMMAND ----------
 

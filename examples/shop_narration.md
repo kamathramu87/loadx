@@ -4,7 +4,7 @@ For data engineers who already know SCD2. Every result on screen comes from `sho
 
 ## What loadx is
 
-- This is loadx: a PySpark library that loads Delta tables, on Databricks or any other Spark.
+- This is loadx: a PySpark library that loads Delta tables, on Databricks or any Spark with Delta.
 - You know SCD2, so you know the code behind it. Hash the columns. Compare with the active rows. Close the old version, insert the new one. Catch the deletes. Then merge.
 - With loadx, that is one call.
 - And history is only one way to load. There are loaders for SCD1, overwrite, append and change feeds, and they follow the same pattern.
@@ -33,8 +33,9 @@ For data engineers who already know SCD2. Every result on screen comes from `sho
 
 - Sources differ too. Say you have an archive with years of snapshots.
 - Put them in one DataFrame, and load them in one call. loadx goes through them by date, and builds the full history.
+- Do this before the daily runs, because older dates can't be added later.
 - Maybe your source sends only the changed rows. Set the source type to incremental, and the missing keys stay open.
-- And when the source gets a new column, the load stops by default. Set add new columns, and loadx adds it to the table.
+- And when the source gets a new column, the load stops by default. Set add new columns, and loadx adds it to the table. Existing versions get a null.
 
 ## The other loaders
 
@@ -42,7 +43,7 @@ For data engineers who already know SCD2. Every result on screen comes from `sho
 - SCD1 updates in place. Changed rows are updated, new keys are inserted, and nothing is deleted.
 - Overwrite replaces a whole table, or one slice of it. Here, only the second of June is replaced, so you can run it again safely.
 - Append adds rows, for events that never change. It has no key, so running it twice adds them twice.
-- And the CDC loader takes insert, update and delete records, from Debezium for example. Load SCD1 keeps the latest values. Load SCD2 keeps the history.
+- And the CDC loader takes complete rows with an operation and a sequence, from Debezium for example. Load SCD1 keeps the latest values. Load SCD2 keeps the history.
 
 ## In a real project
 
@@ -52,7 +53,7 @@ For data engineers who already know SCD2. Every result on screen comes from `sho
 - One notebook declares the table. The decorator holds the name, the key, the write strategy and the options.
 - The function only returns rows. Here, it runs the three SQL files, with the run date as a parameter.
 - Then the last cell calls load. The rest of the notebook is the install and the run date.
-- A Databricks job runs it every morning, and passes in the date. The whole project is five files.
+- A Databricks bundle sets up the daily job, which passes in the date. That makes five files, on top of the raw tables you already have.
 
 ## Three daily runs
 
@@ -66,7 +67,7 @@ For data engineers who already know SCD2. Every result on screen comes from `sho
 
 - Some teams want to run everything in a SQL warehouse, without Python.
 - Call generate SQL on the same table. You get one script, with your SQL files, the checks and the merge.
-- Anyone can read it, review it, and run it. It writes the same table. The date is fixed in the script, so generate one for each run.
+- Anyone can read it, review it, and run it. For this table, it writes the same rows. The date is fixed in the script, so generate one for each run.
 
 ## When a run goes wrong
 
@@ -74,7 +75,7 @@ For data engineers who already know SCD2. Every result on screen comes from `sho
 - Run the same snapshot again, and nothing changes. So a retry is safe.
 - Send an older snapshot, and the load stops, because it would break the order of the history.
 - Send two different rows for one key and date, and it stops as well.
-- And if an export breaks off halfway, max delete fraction stops the load, instead of closing most of your customers. You set the limit yourself.
+- And if an export breaks off halfway, max delete fraction stops the load, instead of closing most of your customers. It is off by default, so set a limit for your own tables.
 - In all three, the error comes before anything is written.
 
 ## Which loader for which table
