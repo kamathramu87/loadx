@@ -1,12 +1,13 @@
 Changelog
 =========
 
-Unreleased
-----------
+0.7.0 (2026-12-30)
+------------------
 
 - Add `run_sql_files()`, which runs a list of SQL files where each one can read the ones before
-  it by name. Files that create temporary views work as they are. It returns the rows of the last file, for example to a function under
-  `@loadx.table`. The files can use parameters such as `:run_date`, and no view is created.
+  it by name. Files that create temporary views work as they are. It returns the rows of the last
+  file, for example to a function under `@loadx.table`. The files can use parameters such as
+  `:run_date`, and no view is created.
 
 0.6.0 (2026-12-30)
 ------------------
