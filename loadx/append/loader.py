@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING
 
+from loadx.summary import summarize
 from loadx.utils.delta import (
     add_columns,
     new_columns,
@@ -13,9 +15,12 @@ from loadx.utils.delta import (
     with_empty_columns,
 )
 from loadx.utils.spark_factory import SparkSessionFactory
+from loadx.utils.writes import append, create_table
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
+
+    from loadx.summary import LoadSummary
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +39,8 @@ class AppendLoader:
         df_src: DataFrame,
         target_table: str,
         add_new_columns: bool = False,
-    ) -> DataFrame:
-        """Add all source rows to a Delta table and return the full table.
+    ) -> LoadSummary:
+        """Add all source rows to a Delta table.
 
         Creates the table if it is missing. Existing rows are never read, changed or
         removed, and source rows are written as they are, including duplicates.
@@ -58,14 +63,14 @@ class AppendLoader:
                 their types never change.
 
         Returns:
-            The complete persisted table
+            What the load wrote, with the complete table in `table`
 
         Raises:
             ConfigurationError: When the table name is invalid
             DataValidationError: When the source and target columns differ
         """
+        started = time.perf_counter()
         table = quote_table(target_table)
-        writer = df_src.write.format("delta")
         if self.spark.catalog.tableExists(table):
             target = self.spark.table(table)
             added = (
@@ -76,9 +81,8 @@ class AppendLoader:
             )
             add_columns(self.spark, target_table, added)
             logger.info("Appending to %s", table)
-            writer = writer.mode("append")
+            counts = append(self.spark, df_src, table)
         else:
             logger.info("Creating %s", table)
-            writer = writer.mode("error")
-        writer.saveAsTable(table)
-        return self.spark.table(table)
+            counts = create_table(self.spark, df_src, table)
+        return summarize(self.spark, table, target_table, counts, started, logger)

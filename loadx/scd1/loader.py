@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING
 
 from loadx.scd1.delta import merge_upsert
 from loadx.scd1.transforms import prepare_source, validate_target
+from loadx.summary import summarize
 from loadx.utils.delta import (
     add_columns,
     new_columns,
@@ -16,9 +18,12 @@ from loadx.utils.delta import (
 )
 from loadx.utils.spark_factory import SparkSessionFactory
 from loadx.utils.types import fit_to_table
+from loadx.utils.writes import create_table
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
+
+    from loadx.summary import LoadSummary
 
 logger = logging.getLogger(__name__)
 
@@ -40,8 +45,8 @@ class SCD1Loader:
         business_keys: list[str] | str,
         date_column: str | None = None,
         add_new_columns: bool = False,
-    ) -> DataFrame:
-        """Upsert the source into a Delta table and return the full table.
+    ) -> LoadSummary:
+        """Upsert the source into a Delta table.
 
         Creates the table if it is missing. Otherwise, rows whose key exists are
         updated if any value changed, and rows with a new key are inserted, in one
@@ -71,7 +76,7 @@ class SCD1Loader:
                 their types never change.
 
         Returns:
-            The complete persisted table
+            What the load wrote, with the complete table in `table`
 
         Raises:
             EmptyDataExceptionError: When the source is empty
@@ -84,6 +89,7 @@ class SCD1Loader:
                 the source has map columns, the source and target columns differ, or
                 a value does not fit the type of its target column
         """
+        started = time.perf_counter()
         table = quote_table(target_table)
         keys = [business_keys] if isinstance(business_keys, str) else business_keys
         source = prepare_source(df_src, keys, date_column)
@@ -99,8 +105,8 @@ class SCD1Loader:
             source = fit_to_table(source, target.schema, keys)
             logger.info("Merging into %s", table)
             add_columns(self.spark, target_table, added)
-            merge_upsert(self.spark, source, target_table, keys, date_column)
+            counts = merge_upsert(self.spark, source, target_table, keys, date_column)
         else:
             logger.info("Creating %s", table)
-            source.write.format("delta").mode("error").saveAsTable(table)
-        return self.spark.table(table)
+            counts = create_table(self.spark, source, table)
+        return summarize(self.spark, table, target_table, counts, started, logger)

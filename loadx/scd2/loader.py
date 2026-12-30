@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING
 
 import pyspark.sql.functions as f
@@ -20,6 +21,7 @@ from loadx.scd2.delta import (
     read_last_snapshot,
     record_last_snapshot,
 )
+from loadx.summary import summarize
 from loadx.utils.delta import (
     new_columns,
     quote_table,
@@ -34,6 +36,7 @@ if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
 
     from loadx.scd2.config import SCD2ColumnNames
+    from loadx.summary import LoadSummary
 
 logger = logging.getLogger(__name__)
 
@@ -175,13 +178,14 @@ class SCD2Loader:
         max_delete_fraction: float | None = None,
         validity_type: ValidityType | str = ValidityType.TIMESTAMP,
         validity_end: ValidityEnd | str = ValidityEnd.EXCLUSIVE,
-    ) -> DataFrame:
+    ) -> LoadSummary:
         """Transform a snapshot/feed and persist its history to a Delta table.
 
         Creates a missing table using Delta and error-if-exists mode. For an
         existing table, updates U operations and inserts I operations using
         business keys plus valid_from. No history or unchanged rows are deleted.
-        Returns the complete persisted table, without collecting it locally.
+        Returns what the load wrote as a LoadSummary, with the complete table in its
+        table attribute.
 
         target_table is an unquoted table, schema.table, or catalog.schema.table
         name; the schema must already exist. New tables omit upsert_flag. Existing
@@ -210,6 +214,7 @@ class SCD2Loader:
         OldDataExceptionError even if that load changed nothing. Setting it needs
         permission to alter the table (MODIFY in Unity Catalog).
         """
+        started = time.perf_counter()
         table = quote_table(target_table)
         config = SCD2Config.create(
             business_keys=business_keys,
@@ -236,11 +241,13 @@ class SCD2Loader:
             read_last_snapshot(self.spark, target_table) if target is not None else None
         )
         changes, latest_snapshot = self._process(df_src, target, config, last_snapshot)
-        persist_changes(self.spark, changes, target_table, target, config, added)
+        counts = persist_changes(
+            self.spark, changes, target_table, target, config, added
+        )
         # Recorded after the data: if this fails, repeating the load is harmless.
         if latest_snapshot != last_snapshot:
             record_last_snapshot(self.spark, target_table, latest_snapshot)
-        return self.spark.table(table)
+        return summarize(self.spark, table, target_table, counts, started, logger)
 
     def _process(
         self,

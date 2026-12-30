@@ -9,11 +9,13 @@ from loadx.scd1.loader import SCD1Loader
 from loadx.scd2.config import SCD2ColumnNames, SourceType, ValidityEnd, ValidityType
 from loadx.scd2.loader import SCD2Loader
 from loadx.scd2.sql import SCD2Sql, generate_scd2_sql
+from loadx.summary import LoadSummary
 
 __all__ = [
     "AppendLoader",
     "CDCLoader",
     "CDCOperations",
+    "LoadSummary",
     "OverwriteLoader",
     "SCD1Loader",
     "SCD2ColumnNames",

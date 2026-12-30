@@ -9,9 +9,12 @@ from loadx.cdc.config import COL_IS_DELETE
 from loadx.cdc.transforms import MAX_REPORTED_VALUES, SAME_SEQUENCE_HINT
 from loadx.exceptions import DataValidationError
 from loadx.utils.delta import quote_identifier, quote_table
+from loadx.utils.writes import merge
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
+
+    from loadx.summary import RowCounts
 
 
 def merge_latest(
@@ -20,7 +23,7 @@ def merge_latest(
     target_table: str,
     business_keys: list[str],
     sequence_columns: list[str],
-) -> None:
+) -> RowCounts:
     """Update, insert and delete in one atomic MERGE, skipping older changes.
 
     `latest` holds one change per key.
@@ -54,14 +57,15 @@ def merge_latest(
                 "Changes differ from the stored row with the same sequence, "
                 f"e.g. {[r.asDict() for r in conflicts]}. {SAME_SEQUENCE_HINT}"
             )
-        spark.sql(
+        return merge(
+            spark,
             f"MERGE INTO {table} AS t "  # noqa: S608 -- all identifiers are quoted
             f"USING {quote_identifier(view)} AS s ON {on_keys} "
             f"WHEN MATCHED AND {is_newer} AND {is_delete} THEN DELETE "
             f"WHEN MATCHED AND {is_newer} THEN UPDATE SET {assignments} "
             f"WHEN NOT MATCHED AND NOT {is_delete} "
-            f"THEN INSERT ({names}) VALUES ({values})"
-        ).collect()
+            f"THEN INSERT ({names}) VALUES ({values})",
+        )
     finally:
         spark.catalog.dropTempView(view)
 

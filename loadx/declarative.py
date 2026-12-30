@@ -20,6 +20,8 @@ if TYPE_CHECKING:
 
     from pyspark.sql import DataFrame
 
+    from loadx.summary import LoadSummary
+
 P = ParamSpec("P")
 
 
@@ -81,8 +83,8 @@ class Table(Generic[P]):
         """Return the function's DataFrame without writing it."""
         return self._function(*args, **kwargs)
 
-    def load(self, *args: P.args, **kwargs: P.kwargs) -> DataFrame:
-        """Run the function, write its rows and return the complete table.
+    def load(self, *args: P.args, **kwargs: P.kwargs) -> LoadSummary:
+        """Run the function, write its rows and return what the load wrote.
 
         Arguments are passed to the function. Raises the errors of the loader that
         the write strategy uses.
@@ -99,8 +101,8 @@ class Table(Generic[P]):
         if self.primary_key is not None:
             options["business_keys"] = self.primary_key
         write = getattr(loader(rows.sparkSession), method)
-        result: DataFrame = write(rows, self.name, **options)
-        return result
+        summary: LoadSummary = write(rows, self.name, **options)
+        return summary
 
 
 def table(

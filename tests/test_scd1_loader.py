@@ -32,10 +32,13 @@ def last_merge_metrics(spark, table):
 
 def test_updates_in_place_inserts_new_keys_and_keeps_the_rest(spark, loader, table):
     first = [(1, "Alice", "111"), (2, "Bob", "222")]
-    assert rows(loader.load(spark.createDataFrame(first, SCHEMA), table, "id")) == first
+    assert (
+        rows(loader.load(spark.createDataFrame(first, SCHEMA), table, "id").table)
+        == first
+    )
 
     second = spark.createDataFrame([(1, "Alice", "999"), (3, "Carol", "333")], SCHEMA)
-    assert rows(loader.load(second, table, "id")) == [
+    assert rows(loader.load(second, table, "id").table) == [
         (1, "Alice", "999"),
         (2, "Bob", "222"),
         (3, "Carol", "333"),
@@ -56,7 +59,7 @@ def test_changes_to_and_from_null_are_applied(spark, loader, table):
     before = [(1, "Alice", None), (2, "Bob", "222")]
     after = [(1, "Alice", "111"), (2, "Bob", None)]
     loader.load(spark.createDataFrame(before, SCHEMA), table, "id")
-    result = loader.load(spark.createDataFrame(after, SCHEMA), table, "id")
+    result = loader.load(spark.createDataFrame(after, SCHEMA), table, "id").table
     assert {r["id"]: r["phone"] for r in result.collect()} == {1: "111", 2: None}
 
 
@@ -69,19 +72,24 @@ def test_composite_keys_with_special_names_and_reordered_columns(spark, loader, 
     second = spark.createDataFrame(
         [("c", 1, "EU")], "v string, `item-no` int, row_count string"
     )
-    assert rows(loader.load(second, table, keys)) == [("EU", 1, "c"), ("US", 1, "b")]
+    assert rows(loader.load(second, table, keys).table) == [
+        ("EU", 1, "c"),
+        ("US", 1, "b"),
+    ]
 
 
 def test_table_with_only_key_columns(spark, loader, table):
     loader.load(spark.createDataFrame([(1,)], "id int"), table, "id")
-    result = loader.load(spark.createDataFrame([(1,), (2,)], "id int"), table, "id")
+    result = loader.load(
+        spark.createDataFrame([(1,), (2,)], "id int"), table, "id"
+    ).table
     assert rows(result) == [(1,), (2,)]
 
 
 def test_exact_duplicates_are_collapsed(spark, loader, table):
     source = spark.createDataFrame([(1, "Alice", "111")] * 2, SCHEMA)
     loader.load(source, table, "id")
-    assert rows(loader.load(source, table, "id")) == [(1, "Alice", "111")]
+    assert rows(loader.load(source, table, "id").table) == [(1, "Alice", "111")]
 
 
 @pytest.mark.parametrize(
@@ -177,7 +185,7 @@ def test_snapshots_give_the_same_table_in_any_order(
 def test_string_dates_are_ordered_as_dates(spark, loader, table):
     def load(*data):
         source = spark.createDataFrame(data, SNAPSHOT_SCHEMA)
-        return rows(loader.load(source, table, "id", date_column="day"))
+        return rows(loader.load(source, table, "id", date_column="day").table)
 
     assert load((1, "2024-1-9", "old"), (1, "2024-1-10", "new")) == [
         (1, "2024-1-10", "new")
@@ -191,7 +199,7 @@ def test_same_date_replaces_the_row_and_null_dates_are_oldest(spark, loader, tab
     loader.load(spark.createDataFrame(stored, SNAPSHOT_SCHEMA), table, "id")
     fixed = [(1, "2024-01-01", "fixed"), (2, "2020-01-01", "dated")]
     source = spark.createDataFrame(fixed, SNAPSHOT_SCHEMA)
-    assert rows(loader.load(source, table, "id", date_column="day")) == fixed
+    assert rows(loader.load(source, table, "id", date_column="day").table) == fixed
     loader.load(source, table, "id", date_column="day")
     assert last_merge_metrics(spark, table)["numTargetRowsUpdated"] == "0"
 
@@ -203,7 +211,7 @@ def test_date_column_with_special_name_and_composite_key(spark, loader, table):
         "region string, `item-no` int, `snap.day` string, v string",
     )
     for _ in range(2):
-        result = loader.load(source, table, ["region", "item-no"], "snap.day")
+        result = loader.load(source, table, ["region", "item-no"], "snap.day").table
         assert rows(result) == [data[1], ("US", 1, "2024-01-01", "c")]
 
 

@@ -40,15 +40,18 @@ day2 = spark.createDataFrame(
     columns,
 )
 
-history = loader.load(day2, "dim_employee", business_keys="employee_id")
+summary = loader.load(day2, "dim_employee", business_keys="employee_id")
+
+summary.rows_inserted  # 2: a new version of Alice, and Carol
+summary.rows_updated   # 1: the old version of Alice, now closed
 ```
 
 ## 3. Look at the history
 
-`load()` returns the complete table:
+The [summary](load/index.md#see-what-a-load-did) also has the complete table:
 
 ```python
-history.select(
+summary.table.select(
     "employee_id", "name", "department", "valid_from", "valid_until", "active_flag"
 ).orderBy("employee_id", "valid_from").show()
 ```

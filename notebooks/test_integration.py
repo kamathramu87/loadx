@@ -148,7 +148,7 @@ def test_scd2_history(new_table, custom, incremental):
             enable_latest_record_flag=True,
             source_type=source_type,
             open_end_date=None if custom else datetime(9999, 12, 31),
-        )
+        ).table
 
     initial = load(1, [(1, "east", "A"), (1, "west", "B"), (2, "east", "C")])
     require(initial.count() == 3, "initial.count() == 3")
@@ -225,7 +225,7 @@ def test_scd2_existing_empty_target_and_invalid_batch(new_table):
     loader.load(source(1, ["A"]), table, "id", source_type=SourceType.INCREMENTAL)
     history = loader.load(
         source(2, ["B"]), table, "id", source_type=SourceType.INCREMENTAL
-    )
+    ).table
     require(
         "snapshot_date" not in history.columns, "'snapshot_date' not in history.columns"
     )
@@ -261,7 +261,7 @@ def test_scd1(new_table):
 
     def load(*rows):
         source = spark.createDataFrame(rows, "id int, region string, city string")
-        return loader.load(source, table, ["id", "region"])
+        return loader.load(source, table, ["id", "region"]).table
 
     first = [(1, "east", "A"), (1, "west", "B"), (2, "east", None), (3, "east", "C")]
     require_rows(load(*first, first[0]), first, "First load")
@@ -285,7 +285,7 @@ def test_scd1_snapshots(new_table):
     def load(*rows):
         source = spark.createDataFrame(rows, "id int, day string, city string")
         source = source.selectExpr("id", "to_date(day) AS day", "city")
-        result = SCD1Loader(spark).load(source, table, "id", date_column="day")
+        result = SCD1Loader(spark).load(source, table, "id", date_column="day").table
         return result.selectExpr("id", "string(day) AS day", "city")
 
     # Key 2 is missing from the second snapshot.
@@ -309,21 +309,25 @@ def test_overwrite(new_table):
         return spark.createDataFrame(values, "id int, region string, amount int")
 
     first = [(1, "EU", 10), (2, "UK", 20), (3, "US", 30)]
-    require_rows(loader.load(rows(*first), table), first, "First load")
+    require_rows(loader.load(rows(*first), table).table, first, "First load")
     # Columns are matched by name, and duplicate rows are kept.
     reordered = rows((4, "EU", 40), (4, "EU", 40)).select("amount", "region", "id")
     sliced = [(4, "EU", 40), (4, "EU", 40), (3, "US", 30)]
     for attempt in ("Slice", "Repeated slice"):
-        result = loader.load(reordered, table, replace_where="region IN ('EU', 'UK')")
+        result = loader.load(
+            reordered, table, replace_where="region IN ('EU', 'UK')"
+        ).table
         require_rows(result, sliced, attempt)
     require_error(
-        lambda: loader.load(rows((5, "US", 50)), table, replace_where="region = 'EU'"),
+        lambda: loader.load(
+            rows((5, "US", 50)), table, replace_where="region = 'EU'"
+        ).table,
         DataValidationError,
         "replace_where",
     )
     require_rows(spark.table(quote_table(table)), sliced, "After a rejected load")
     require_rows(
-        loader.load(rows((6, "US", 60)), table), [(6, "US", 60)], "Whole table"
+        loader.load(rows((6, "US", 60)), table).table, [(6, "US", 60)], "Whole table"
     )
 
 
@@ -338,18 +342,50 @@ def test_append(new_table):
         return spark.createDataFrame(list(values), "id int, kind string")
 
     first = [(1, "click"), (2, "view")]
-    require_rows(loader.load(rows(*first), table), first, "First load")
+    require_rows(loader.load(rows(*first), table).table, first, "First load")
     # Columns are matched by name, and a repeated row is stored again.
     second = rows((1, "click"), (3, "buy")).select("kind", "id")
     expected = [*first, (1, "click"), (3, "buy")]
-    require_rows(loader.load(second, table), expected, "Second load")
-    require_rows(loader.load(rows(), table), expected, "Empty load")
+    require_rows(loader.load(second, table).table, expected, "Second load")
+    require_rows(loader.load(rows(), table).table, expected, "Empty load")
     require_error(
-        lambda: loader.load(rows((4, "buy")).drop("kind"), table),
+        lambda: loader.load(rows((4, "buy")).drop("kind"), table).table,
         DataValidationError,
         "columns differ",
     )
     require_rows(spark.table(quote_table(table)), expected, "After a rejected load")
+
+
+# COMMAND ----------
+
+
+def test_load_summary(new_table):
+    """The counts come from Delta, which may report them differently here."""
+
+    def rows(*values):
+        return spark.createDataFrame(list(values), "id int, v string")
+
+    def require_counts(summary, expected, message):
+        counts = (summary.rows_inserted, summary.rows_updated, summary.rows_deleted)
+        require(counts == expected, f"{message}: expected {expected}, got {summary}")
+
+    append, appended = AppendLoader(spark), new_table()
+    first = rows((1, "a"), (2, "b"), (3, "c"))
+    require_counts(append.load(first, appended), (3, 0, 0), "First load")
+    require_counts(append.load(rows((4, "d")), appended), (1, 0, 0), "Append")
+    require_counts(append.load(rows(), appended), (0, 0, 0), "Empty append")
+
+    overwrite, overwritten = OverwriteLoader(spark), new_table()
+    overwrite.load(first, overwritten)
+    part = overwrite.load(rows((1, "x")), overwritten, replace_where="id < 3")
+    require_counts(part, (1, 0, 2), "Slice")
+    whole = overwrite.load(rows((9, "z")), overwritten)
+    require(whole.rows_inserted == 1, f"Whole table: {whole}")
+
+    scd1, merged = SCD1Loader(spark), new_table()
+    scd1.load(first, merged, "id")
+    changed = rows((1, "x"), (2, "b"), (4, "d"))
+    require_counts(scd1.load(changed, merged, "id"), (1, 1, 0), "Merge")
 
 
 # COMMAND ----------
@@ -362,7 +398,7 @@ def test_declared_table(new_table):
         return source.selectExpr("*", f"'2024-01-{day:02d}' AS snapshot_date")
 
     dim.load(1, (1, "A"), (2, "B"))
-    result = dim.load(2, (1, "C"), (2, "B")).select("id", "city", "active_flag")
+    result = dim.load(2, (1, "C"), (2, "B")).table.select("id", "city", "active_flag")
     expected = [(1, "A", False), (1, "C", True), (2, "B", True)]
     require_rows(result, expected, "Second load")
 
@@ -384,22 +420,24 @@ def test_new_columns(new_table):
     SCD2Loader(spark).load(first, history, "id")
     SCD1Loader(spark).load(first, current, "id")
     require_error(
-        lambda: SCD2Loader(spark).load(second, history, "id"),
+        lambda: SCD2Loader(spark).load(second, history, "id").table,
         DataValidationError,
         "tier",
     )
-    result = SCD2Loader(spark).load(second, history, "id", add_new_columns=True)
+    result = SCD2Loader(spark).load(second, history, "id", add_new_columns=True).table
     require_rows(
         result.select("id", "tier", "active_flag"),
         [(1, None, False), (1, "x", True), (2, None, True)],
         "History",
     )
-    result = SCD1Loader(spark).load(second, current, "id", add_new_columns=True)
+    result = SCD1Loader(spark).load(second, current, "id", add_new_columns=True).table
     require_rows(result.select("id", "tier"), [(1, "x"), (2, None)], "Current rows")
     # Replaces key 1 only, and adds one more column.
     third = source(3, [(1, "C", "y", 5)], ", tier string, score int")
-    result = OverwriteLoader(spark).load(
-        third, current, replace_where="id = 1", add_new_columns=True
+    result = (
+        OverwriteLoader(spark)
+        .load(third, current, replace_where="id = 1", add_new_columns=True)
+        .table
     )
     require_rows(
         result.select("id", "tier", "score"), [(1, "y", 5), (2, None, None)], "Slice"
@@ -531,7 +569,7 @@ def test_cdc_scd1(new_table):
         return (
             CDCLoader(spark)
             .load_scd1(change_records(*rows), table, "id", SEQUENCE, operations=codes)
-            .select("id", "city")
+            .table.select("id", "city")
         )
 
     # Key 1 changes twice in one batch, listed out of order.
@@ -570,7 +608,9 @@ def test_cdc_scd2(new_table):
 
     def load(*rows):
         changes = change_records(*rows)
-        return versions(CDCLoader(spark).load_scd2(changes, table, "id", SEQUENCE))
+        return versions(
+            CDCLoader(spark).load_scd2(changes, table, "id", SEQUENCE).table
+        )
 
     # The table starts from a full snapshot and continues from the change feed.
     snapshot = spark.createDataFrame(
@@ -624,9 +664,9 @@ def test_cdc_from_delta_change_data_feed(new_table):
         "operation_column": "_change_type",
     }
     loader = CDCLoader(spark)
-    result = loader.load_scd1(feed, current, **options)
+    result = loader.load_scd1(feed, current, **options).table
     require_rows(result.select("id", "city"), [(1, "X"), (3, "C")], "Current rows")
-    result = loader.load_scd2(feed, history, **options)
+    result = loader.load_scd2(feed, history, **options).table
     require_rows(
         result.select("id", "city", "active_flag", "delete_flag"),
         [
@@ -654,6 +694,7 @@ scenarios["SCD1"] = test_scd1
 scenarios["SCD1 snapshots"] = test_scd1_snapshots
 scenarios["Overwrite: whole table and slice"] = test_overwrite
 scenarios["Append"] = test_append
+scenarios["Load summary"] = test_load_summary
 scenarios["Declared with loadx.table"] = test_declared_table
 scenarios["New source columns"] = test_new_columns
 sql_engines = {"notebook": run_in_notebook}

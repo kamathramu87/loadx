@@ -56,7 +56,7 @@ def test_load_merges_changes_deletions_and_reappearances(spark, table):
     loader = SCD2Loader(spark)
     loader.load(snapshot(spark, 1, [(1, "A"), (2, "B")]), table, "id")
     loader.load(snapshot(spark, 2, [(1, "C")]), table, "id")
-    result = loader.load(snapshot(spark, 3, [(1, "C"), (2, "B")]), table, "id")
+    result = loader.load(snapshot(spark, 3, [(1, "C"), (2, "B")]), table, "id").table
     assert history(result) == [
         (1, "A", JAN(1), JAN(2)),
         (1, "C", JAN(2), OPEN),
@@ -98,8 +98,8 @@ def test_corrected_snapshot_for_the_same_date_is_applied(spark, table):
         (1, "C", JAN(5), OPEN),
         (2, "B", JAN(1), OPEN),
     ]
-    assert history(loader.load(corrected, table, "id")) == expected
-    assert history(loader.load(corrected, table, "id")) == expected
+    assert history(loader.load(corrected, table, "id").table) == expected
+    assert history(loader.load(corrected, table, "id").table) == expected
 
 
 def test_backlog_skips_snapshots_older_than_the_last_load(spark, table):
@@ -107,7 +107,7 @@ def test_backlog_skips_snapshots_older_than_the_last_load(spark, table):
     loader.load(snapshot(spark, 1, [(1, "A")]), table, "id")
     loader.load(snapshot(spark, 5, [(1, "A")]), table, "id")
     backlog = snapshot(spark, 3, [(1, "late")]).union(snapshot(spark, 6, [(1, "B")]))
-    assert history(loader.load(backlog, table, "id")) == [
+    assert history(loader.load(backlog, table, "id").table) == [
         (1, "A", JAN(1), JAN(6)),
         (1, "B", JAN(6), OPEN),
     ]
@@ -118,7 +118,7 @@ def test_emptied_table_can_be_rebuilt_from_an_older_snapshot(spark, table):
     loader.load(snapshot(spark, 5, [(1, "A")]), table, "id")
     spark.sql(f"DELETE FROM {table}")
     loader.load(snapshot(spark, 1, [(1, "A")]), table, "id")
-    result = loader.load(snapshot(spark, 2, [(1, "B")]), table, "id")
+    result = loader.load(snapshot(spark, 2, [(1, "B")]), table, "id").table
     assert history(result) == [(1, "A", JAN(1), JAN(2)), (1, "B", JAN(2), OPEN)]
 
 
@@ -132,7 +132,7 @@ def test_python_time_zone_change_keeps_history(
     process_time_zone("Asia/Kolkata")
     result = loader.load(
         snapshot(spark, 2, [(1, "A")]), table, "id", open_end_date=open_end
-    )
+    ).table
     assert history(result) == [(1, "A", JAN(1), OPEN if open_end else None)]
 
 
@@ -154,7 +154,7 @@ def test_time_zone_aware_open_end_date_is_an_exact_instant(spark, table):
     loader.load(snapshot(spark, 1, [(1, "A")]), table, "id", open_end_date=open_end)
     result = loader.load(
         snapshot(spark, 2, [(1, "B")]), table, "id", open_end_date=open_end
-    )
+    ).table
     stored = result.filter("active_flag").select(f.unix_micros("valid_until")).first()
     assert stored[0] == int(open_end.timestamp()) * 1_000_000
     assert result.count() == 2
@@ -205,7 +205,7 @@ def test_columns_with_dots_and_backticks(spark, table):
     def load(rows):
         df = spark.createDataFrame(rows, "a int, b string, c string, d int, e string")
         df = df.toDF(*columns).withColumn("raw.file", f.lit("x"))
-        return SCD2Loader(spark).load(df, table, **options)
+        return SCD2Loader(spark).load(df, table, **options).table
 
     load([(1, "A", "x", 1, "2024-01-01"), (2, "B", "x", 1, "2024-01-01")])
     load([(1, "C", "x", 2, "2024-01-02")])
@@ -232,6 +232,6 @@ def test_current_timestamp_as_snapshot_date(spark, table, source_type):
     keys = spark.createDataFrame([(1, "A"), (2, "B")], "id int, city string")
     source = keys.withColumn("snapshot_date", f.current_timestamp())
     for _ in range(2):
-        result = loader.load(source, table, "id", source_type=source_type)
+        result = loader.load(source, table, "id", source_type=source_type).table
         assert result.filter("active_flag").count() == 2
         assert result.count() == 2

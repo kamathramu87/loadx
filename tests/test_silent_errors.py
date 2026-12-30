@@ -66,7 +66,7 @@ def test_struct_fields_are_matched_by_name(spark, table, wrap):
 def test_struct_fields_are_matched_by_name_in_other_loaders(spark, table):
     loader = SCD1Loader(spark)
     loader.load(dated(spark, 1, ADA), table, "id")
-    result = loader.load(dated(spark, 1, ADA_SWAPPED), table, "id")
+    result = loader.load(dated(spark, 1, ADA_SWAPPED), table, "id").table
     assert result.first().value.first == "Ada"
     history = f"{table}_history"
     try:
@@ -192,7 +192,7 @@ def test_cdc_sequences_keep_their_order(spark, table):
 
     def load(rows, seq):
         feed = spark.createDataFrame(rows, f"op string, id int, v string, seq {seq}")
-        return loader.load_scd1(feed, table, "id", "seq").first().v
+        return loader.load_scd1(feed, table, "id", "seq").table.first().v
 
     load([("c", 1, "a", 8)], "int")
     assert load([("u", 1, "b", "9"), ("u", 1, "c", "10")], "string") == "c"
@@ -207,7 +207,7 @@ def test_cdc_scd1_rejects_fractions_but_not_in_deletes(spark, table):
 
     def load(op, day, value):
         feed = dated(spark, day, value).selectExpr("*", f"'{op}' AS op")
-        return loader.load_scd1(feed, table, "id", "snapshot_date")
+        return loader.load_scd1(feed, table, "id", "snapshot_date").table
 
     load("c", 1, "10")
     with pytest.raises(DataValidationError, match=r"10\.7"):
@@ -215,7 +215,7 @@ def test_cdc_scd1_rejects_fractions_but_not_in_deletes(spark, table):
     # Only the last change is written, so the one before it may hold anything.
     feed = dated(spark, 2, "10.7D").union(dated(spark, 3, "20D"))
     feed = feed.selectExpr("*", "'u' AS op")
-    result = loader.load_scd1(feed, table, "id", "snapshot_date")
+    result = loader.load_scd1(feed, table, "id", "snapshot_date").table
     assert result.first().value == 20
     assert load("d", 4, "10.7D").isEmpty()
 
@@ -280,7 +280,7 @@ def test_source_column_named_like_the_rank_is_kept(spark, table):
         [(1, 7, "2024-01-01"), (1, 8, "2024-01-02")],
         "id int, _LOADX_rank int, day string",
     )
-    result = SCD1Loader(spark).load(df, table, "id", date_column="day")
+    result = SCD1Loader(spark).load(df, table, "id", date_column="day").table
     assert [tuple(r) for r in result.collect()] == [(1, 8, "2024-01-02")]
 
 

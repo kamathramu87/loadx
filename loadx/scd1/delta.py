@@ -6,9 +6,12 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from loadx.utils.delta import quote_identifier, quote_table
+from loadx.utils.writes import merge
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
+
+    from loadx.summary import RowCounts
 
 
 def merge_upsert(
@@ -17,7 +20,7 @@ def merge_upsert(
     target_table: str,
     business_keys: list[str],
     date_column: str | None = None,
-) -> None:
+) -> RowCounts:
     """Update changed rows and insert new keys in one atomic MERGE.
 
     Unchanged rows are not matched for update, so reloading the same data does not
@@ -48,11 +51,12 @@ def merge_upsert(
     view = f"loadx_scd1_{uuid4().hex}"
     source.createOrReplaceTempView(view)
     try:
-        spark.sql(
+        return merge(
+            spark,
             f"MERGE INTO {quote_table(target_table)} AS t "  # noqa: S608 -- all identifiers are quoted
             f"USING {quote_identifier(view)} AS s ON {condition} "
             f"{update}"
-            f"WHEN NOT MATCHED THEN INSERT ({names}) VALUES ({values})"
-        ).collect()
+            f"WHEN NOT MATCHED THEN INSERT ({names}) VALUES ({values})",
+        )
     finally:
         spark.catalog.dropTempView(view)

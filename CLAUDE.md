@@ -46,13 +46,14 @@ This is a **PySpark library** for loading dimension tables. `SCD1Loader.load()` 
 SCD2 has two public entry points on `SCD2Loader`:
 
 - `transform()` is a transformation only. With `df_tgt` it returns merge operations (`upsert_flag` `I`/`U`), not the full target table.
-- `load()` runs the same pipeline and persists to a Delta table, then returns the full persisted table. It needs a Delta-enabled Spark session.
+- `load()` runs the same pipeline and persists to a Delta table, then returns a `LoadSummary`. It needs a Delta-enabled Spark session.
 
 ### Module Layout
 
 ```
 loadx/
 ├── __init__.py              # public exports
+├── summary.py               # LoadSummary, returned by every load()
 ├── declarative.py           # `loadx.table` decorator: maps write_strategy to a loader method
 ├── exceptions.py            # Custom exception hierarchy
 ├── scd2/                    # SCD2 (history) strategy
@@ -77,6 +78,7 @@ loadx/
 │   └── transforms.py        # Record validation, ordering, comparison with target history
 └── utils/
     ├── delta.py             # Identifier quoting, column checks and new columns, shared by strategies
+    ├── writes.py            # Delta writes that report row counts, shared by strategies
     ├── types.py             # Converts source columns to the table's types, matching struct fields by name
     ├── spark_factory.py     # SparkSession factory
     └── logging_config.py    # Centralized logging
@@ -130,6 +132,7 @@ SCD2Loader.load()
 - **New columns**: `add_new_columns=True` adds missing top-level source columns with `ALTER TABLE`, after all validation has run against the target plus empty columns (`utils/delta.with_empty_columns`). Columns are never dropped or retyped.
 - **Delta loads**: The latest snapshot date is stored in the table property `loadx.last_snapshot_micros`, because a load without changes leaves no other trace of its date. Writers to one dimension must be serialized because the transformation reads the target before the atomic merge.
 - **Change feeds**: `CDCLoader.load_scd2()` marks delete records with `COL_DELETED` and reuses `transforms.build_changes()`, so its tables match full-snapshot loads. Each change is compared with the history of its own key, not a table-wide date, because keys may arrive out of order. `load_scd1()` stores the sequence columns for that comparison and keeps nothing for deleted keys.
+- **Load summaries**: A MERGE returns its counts. Appends and overwrites are found in the table history by a `userMetadata` tag, and a new table by version 0, because Delta drops the tag there. Reading counts must never fail a load whose rows are written, so unknown counts are `None`. Do not set the tag in the session configuration, which other writers share.
 - **`loadx.table`**: A thin layer over the loaders. Valid options come from the loader method's signature, so a new loader parameter needs no change in `declarative.py`.
 - **Generated SQL**: `sql.py` restates the pipeline in SQL, so a change to `transforms.py` semantics needs the same change there. `tests/test_scd2_sql.py` compares its tables with `load()`.
 - **PySpark 3.5 and 4 are both supported**: the dependency groups `spark3` (default) and `spark4` hold matching Delta versions, and CI runs the tests on both.

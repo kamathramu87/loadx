@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING
 
 from loadx.cdc import transforms as c
@@ -16,6 +17,7 @@ from loadx.scd1.transforms import validate_target as validate_scd1_target
 from loadx.scd2 import transforms as t
 from loadx.scd2.config import OPEN_END_DATE, SCD2Config, ValidityEnd, ValidityType
 from loadx.scd2.delta import persist_changes, read_last_snapshot
+from loadx.summary import summarize
 from loadx.utils.delta import (
     add_columns,
     new_columns,
@@ -25,6 +27,7 @@ from loadx.utils.delta import (
 )
 from loadx.utils.spark_factory import SparkSessionFactory
 from loadx.utils.types import fit_to_table
+from loadx.utils.writes import create_table
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -35,6 +38,7 @@ if TYPE_CHECKING:
         CDCOperations,
     )
     from loadx.scd2.config import SCD2ColumnNames
+    from loadx.summary import LoadSummary
 
 logger = logging.getLogger(__name__)
 
@@ -65,8 +69,8 @@ class CDCLoader:
         operations: CDCOperations | None = None,
         non_copy_fields: list[str] | None = None,
         add_new_columns: bool = False,
-    ) -> DataFrame:
-        """Apply changes to a table with one current row per key and return the table.
+    ) -> LoadSummary:
+        """Apply changes to a table with one current row per key.
 
         The last change of each key wins: an insert or update replaces the row, and a
         delete removes it. Changes older than the stored row are skipped.
@@ -98,7 +102,7 @@ class CDCLoader:
                 their types never change.
 
         Returns:
-            The complete persisted table
+            What the load wrote, with the complete table in `table`
 
         Raises:
             BusinessKeysEmptyError: When no business keys are provided
@@ -107,6 +111,7 @@ class CDCLoader:
                 an operation is unknown, a key or sequence is null, or the order of
                 two different changes to one key cannot be determined
         """
+        started = time.perf_counter()
         table = quote_table(target_table)
         feed = CDCFeed.create(
             business_keys,
@@ -135,7 +140,7 @@ class CDCLoader:
             latest = fit_to_table(latest, target.schema, identity)
             logger.info("Merging changes into %s", table)
             add_columns(self.spark, target_table, added)
-            merge_latest(
+            counts = merge_latest(
                 self.spark,
                 latest,
                 target_table,
@@ -148,8 +153,8 @@ class CDCLoader:
                 changes, feed.business_keys, feed.sequence_columns
             )
             rows = latest.filter(~t.col(COL_IS_DELETE)).drop(COL_IS_DELETE)
-            rows.write.format("delta").mode("error").saveAsTable(table)
-        return self.spark.table(table)
+            counts = create_table(self.spark, rows, table)
+        return summarize(self.spark, table, target_table, counts, started, logger)
 
     def load_scd2(
         self,
@@ -167,8 +172,8 @@ class CDCLoader:
         add_new_columns: bool = False,
         validity_type: ValidityType | str = ValidityType.TIMESTAMP,
         validity_end: ValidityEnd | str = ValidityEnd.EXCLUSIVE,
-    ) -> DataFrame:
-        """Apply changes to a table that keeps every version and return the table.
+    ) -> LoadSummary:
+        """Apply changes to a table that keeps every version.
 
         Each insert or update that changes a value starts a version, and a delete
         closes the current one with `delete_flag` set. The table has the same layout
@@ -213,7 +218,7 @@ class CDCLoader:
                 Use the same value for every load.
 
         Returns:
-            The complete persisted table
+            What the load wrote, with the complete table in `table`
 
         Raises:
             BusinessKeysEmptyError: When no business keys are provided
@@ -223,6 +228,7 @@ class CDCLoader:
                 a valid time, or the order of two different changes to one key cannot
                 be determined
         """
+        started = time.perf_counter()
         table = quote_table(target_table)
         feed = CDCFeed.create(
             business_keys,
@@ -275,7 +281,7 @@ class CDCLoader:
             )
         operations_to_merge = t.build_changes(rows, target, config, source_columns)
         logger.info("Writing changes to %s", table)
-        persist_changes(
+        counts = persist_changes(
             self.spark, operations_to_merge, target_table, target, config, added
         )
-        return self.spark.table(table)
+        return summarize(self.spark, table, target_table, counts, started, logger)
