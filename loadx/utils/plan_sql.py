@@ -9,8 +9,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import uuid4
 
-from py4j.java_gateway import is_instance_of  # type: ignore[import-untyped]
-
 from loadx.exceptions import ConfigurationError
 from loadx.utils.delta import quote_identifier as q
 
@@ -355,7 +353,6 @@ class ExpressionConverter:
 
     def __init__(self, spark: Any) -> None:
         self.jvm = spark._jvm
-        self.gateway = spark.sparkContext._gateway
         self.state = spark._jsparkSession.sessionState()
         self.catalyst = self.jvm.org.apache.spark.sql.catalyst
         # Random, so that no text in the user's data can look like a placeholder.
@@ -471,7 +468,7 @@ class ExpressionConverter:
 
     def _is_a(self, value: Any, interface: str) -> bool:
         name = f"org.apache.spark.sql.catalyst.expressions.{interface}"
-        return bool(is_instance_of(self.gateway, value, name))
+        return bool(self.jvm.py4j.reflection.TypeUtil.isInstanceOf(name, value))
 
     def _sequence(self, values: list[Any]) -> Any:
         array = self.jvm.java.util.ArrayList()
