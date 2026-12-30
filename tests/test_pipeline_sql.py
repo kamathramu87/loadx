@@ -654,6 +654,36 @@ def is_connect(spark):
     return not hasattr(spark, "_jsparkSession")
 
 
+def test_case_sensitive_names_are_rejected(spark):
+    spark.conf.set("spark.sql.caseSensitive", "true")
+    try:
+        with record(spark) as recording:
+            rows = spent(spark)
+        with pytest.raises(ConfigurationError, match="caseSensitive=false"):
+            to_query(rows, recording)
+    finally:
+        spark.conf.unset("spark.sql.caseSensitive")
+
+
+def test_works_where_case_sensitivity_cannot_be_read(spark, monkeypatch):
+    """As on Databricks serverless, which refuses to read most settings."""
+    read = type(spark.conf).get
+
+    def get(self, key, *default):
+        if key == "spark.sql.caseSensitive":
+            raise AnalysisException(f"[CONFIG_NOT_AVAILABLE] {key}")
+        return read(self, key, *default)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(spark.conf), "get", get)
+        with record(spark) as recording:
+            rows = temporary_view(spark).transform(add_tier, gold_from=1000)
+        query = to_query(rows, recording)
+    expected = rows.collect()
+    spark.catalog.dropTempView("totals")
+    assert sorted(map(repr, spark.sql(query).collect())) == sorted(map(repr, expected))
+
+
 def test_sort_of_a_window_is_allowed(spark):
     test_query_gives_the_same_rows(spark, sorted_window)
 
