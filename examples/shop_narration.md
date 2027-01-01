@@ -7,9 +7,11 @@ For data engineers who already know SCD2. Every result on screen comes from `sho
 - loadx is a PySpark library for loading dimension and fact tables.
 - You choose the loading pattern, and loadx takes care of the Delta writes. So you do not have to worry about how the merges are done.
 - The patterns are easy to understand. Keep every version, update in place, replace, add, or apply a change feed.
-- Take SCD2. You know how much code it needs.
-- With loadx, it is one call.
-- In the next minutes, we load a table, set the options, go through every loader, and then put it all in a real project.
+- With loadx, you simply define the load strategy. Underneath, the Spark implementation takes care of the data transformation and loading.
+
+## SCD2 pattern
+
+- Let's start with the SCD2 pattern, which keeps every version.
 
 ## Your first load
 
