@@ -48,10 +48,11 @@ jobs:
           DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
         # Outside the checkout, where the CLI would use the dev workspace from databricks.yml.
         working-directory: ${{ runner.temp }}
+        shell: bash  # also stops when a command before a pipe fails
         # Prints only the result. The full answer names the account, and these logs are public.
         run: |
           databricks workspace import-dir "$GITHUB_WORKSPACE/examples" /Shared/loadx-examples --overwrite
-          databricks jobs submit -o json --timeout 70m --json '{
+          run=$(databricks jobs submit -o json --no-wait --json '{
             "run_name": "loadx-examples",
             "timeout_seconds": 3600,
             "tasks": [{
@@ -62,14 +63,17 @@ jobs:
               },
               "disable_auto_optimization": true
             }]
-          }' > run.json || echo "::warning::The CLI stopped with an error"
+          }' | jq -r .run_id)
+          # Waiting here instead of in the CLI, which leaves out the error when a run fails.
+          until [[ "$state" =~ ^(TERMINATED|SKIPPED|INTERNAL_ERROR)$ ]]; do
+            sleep 20
+            databricks jobs get-run "$run" -o json > run.json
+            state=$(jq -r .state.life_cycle_state run.json)
+          done
           result=$(jq -r '.state.result_state // "UNKNOWN"' run.json)
           echo "Result: $result"
           if [ "$result" != "SUCCESS" ]; then
-            task=$(jq -r '.tasks[0].run_id // empty' run.json)
-            if [ -n "$task" ]; then
-              databricks jobs get-run-output "$task" -o json | jq -r '.error // empty'
-            fi
-            echo "::error::Open the run loadx-examples in Databricks to see what failed."
+            databricks jobs get-run-output "$(jq -r '.tasks[0].run_id' run.json)" -o json | jq -r '.error // empty'
+            echo "::error::Open the run loadx-examples in Databricks to see more."
             exit 1
           fi
