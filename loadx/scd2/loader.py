@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING
 
 import pyspark.sql.functions as f
 
-from loadx.plan import LoadPlan
+from loadx.exceptions import ConfigurationError
+from loadx.plan import LoadPlan, replacement_preview
 from loadx.scd2 import transforms as t
 from loadx.scd2.config import (
     COL_DELETED,
@@ -22,6 +23,8 @@ from loadx.scd2.delta import (
     preview_changes,
     read_last_snapshot,
     record_last_snapshot,
+    replace_history,
+    replacement_rows,
 )
 from loadx.summary import summarize
 from loadx.utils.delta import (
@@ -36,6 +39,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from pyspark.sql import DataFrame, SparkSession
+    from pyspark.sql.types import StructField
 
     from loadx.scd2.config import SCD2ColumnNames
     from loadx.summary import LoadSummary, RowCounts
@@ -180,12 +184,14 @@ class SCD2Loader:
         max_delete_fraction: float | None = None,
         validity_type: ValidityType | str = ValidityType.TIMESTAMP,
         validity_end: ValidityEnd | str = ValidityEnd.EXCLUSIVE,
+        full_history: bool = False,
     ) -> LoadSummary:
         """Transform a snapshot/feed and persist its history to a Delta table.
 
         Creates a missing table using Delta and error-if-exists mode. For an
         existing table, updates U operations and inserts I operations using
-        business keys plus valid_from. No history or unchanged rows are deleted.
+        business keys plus valid_from. No history or unchanged rows are deleted,
+        unless full_history is set.
         Returns what the load wrote as a LoadSummary, with the complete table in its
         table attribute.
 
@@ -205,9 +211,19 @@ class SCD2Loader:
         of keys disappears between two snapshots, the load raises DataValidationError
         and writes nothing.
 
+        With full_history, the source holds every snapshot, and the table is built from
+        it again in one atomic write. This also adds history from before the table's
+        first snapshot, and corrects rows of any date. An existing table keeps its
+        columns, types and properties, but every row is replaced, so insert_date becomes
+        the time of this load. To protect the table, a source that starts after the
+        table's first version raises DataValidationError, and one that ends before its
+        last load raises OldDataExceptionError. Keys that the source lacks altogether
+        are removed, unless they are more than max_delete_fraction allows.
+
         Source values are converted to the types of the table's columns. A value that
         does not fit, such as 10.7 in an integer column, raises DataValidationError.
-        So does sending different rows for the date of the newest version.
+        So does sending different rows for the date of the newest version, unless
+        full_history is set.
 
         Requires a Delta-enabled Spark session (such as Databricks). Serialize
         writers to each dimension: transformation reads precede the atomic merge.
@@ -233,6 +249,7 @@ class SCD2Loader:
             max_delete_fraction=max_delete_fraction,
             validity_type=validity_type,
             validity_end=validity_end,
+            full_history=full_history,
         ).write()
         return summarize(self.spark, table, target_table, counts, started, logger)
 
@@ -252,13 +269,15 @@ class SCD2Loader:
         max_delete_fraction: float | None = None,
         validity_type: ValidityType | str = ValidityType.TIMESTAMP,
         validity_end: ValidityEnd | str = ValidityEnd.EXCLUSIVE,
+        full_history: bool = False,
     ) -> DataFrame:
         """Return the rows that `load()` would write, without writing anything.
 
         Takes the same arguments and runs the same checks as `load()`. The column
         `_change_type` says what happens to each row: `insert` for a
         new version or `update` for an existing one, mostly to close it.
-        Unchanged rows are left out. `load()` works the rows out again, so it uses the
+        Unchanged rows are left out. With `full_history`, an existing table's rows are
+        all shown as `delete` and the new ones as `insert`. `load()` works the rows out again, so it uses the
         source as it is then.
         """
         return self._plan(
@@ -276,6 +295,7 @@ class SCD2Loader:
             max_delete_fraction=max_delete_fraction,
             validity_type=validity_type,
             validity_end=validity_end,
+            full_history=full_history,
         ).preview()
 
     def _plan(
@@ -294,7 +314,13 @@ class SCD2Loader:
         max_delete_fraction: float | None,
         validity_type: ValidityType | str,
         validity_end: ValidityEnd | str,
+        full_history: bool,
     ) -> LoadPlan:
+        # A job parameter is text, and the text "false" would count as true.
+        if not isinstance(full_history, bool):
+            raise ConfigurationError(
+                f"full_history must be True or False, got {full_history!r}"
+            )
         table = quote_table(target_table)
         config = SCD2Config.create(
             business_keys=business_keys,
@@ -320,15 +346,19 @@ class SCD2Loader:
         last_snapshot = (
             read_last_snapshot(self.spark, target_table) if target is not None else None
         )
-        changes, latest_snapshot = self._process(df_src, target, config, last_snapshot)
+        if target is not None and full_history:
+            return self._plan_rebuild(
+                df_src, target_table, target, config, added, last_snapshot
+            )
+        changes, source = self._process(df_src, target, config, last_snapshot)
 
         def write() -> RowCounts:
             counts = persist_changes(
                 self.spark, changes, target_table, target, config, added
             )
             # Recorded after the data: if this fails, repeating the load is harmless.
-            if latest_snapshot != last_snapshot:
-                record_last_snapshot(self.spark, target_table, latest_snapshot)
+            if source.last_snapshot != last_snapshot:
+                record_last_snapshot(self.spark, target_table, source.last_snapshot)
             return counts
 
         return LoadPlan(
@@ -336,14 +366,42 @@ class SCD2Loader:
             write,
         )
 
+    def _plan_rebuild(
+        self,
+        df_src: DataFrame,
+        target_table: str,
+        target: DataFrame,
+        config: SCD2Config,
+        added: list[StructField],
+        last_snapshot: int | None,
+    ) -> LoadPlan:
+        """Plan to replace every version of an existing table."""
+        # Without rows, the target only sets the column types. Hashes must be made from
+        # those, or the next load would find changes in every row.
+        changes, source = self._process(df_src, target.limit(0), config)
+        if not target.isEmpty():
+            history = t.read_validity(target, config)
+            source_columns = self._source_columns(df_src, config)
+            t.validate_target(history, config, source_columns, allow_duplicates=True)
+            t.validate_replacement(changes, source, history, config, last_snapshot)
+        rows = replacement_rows(self.spark, changes, target_table, target, config)
+
+        def write() -> RowCounts:
+            counts = replace_history(self.spark, rows, target_table, added)
+            if source.last_snapshot != last_snapshot:
+                record_last_snapshot(self.spark, target_table, source.last_snapshot)
+            return counts
+
+        return LoadPlan(lambda: replacement_preview(target, rows), write)
+
     def _process(
         self,
         df_src: DataFrame,
         df_tgt: DataFrame | None,
         config: SCD2Config,
         last_loaded_snapshot: int | None = None,
-    ) -> tuple[DataFrame, int]:
-        """Return the merge operations and the latest source snapshot in epoch micros."""
+    ) -> tuple[DataFrame, t.SourceSummary]:
+        """Return the merge operations and what is known about the source."""
         t.validate_config(config)
         t.validate_required_columns(
             df_src.columns, config.business_keys, config.date_column
@@ -385,7 +443,7 @@ class SCD2Loader:
         changes = t.build_changes(
             df, df_tgt if has_target else None, config, source_columns
         )
-        return changes, source.last_snapshot
+        return changes, source
 
     @staticmethod
     def _source_columns(df_src: DataFrame, config: SCD2Config) -> list[str]:

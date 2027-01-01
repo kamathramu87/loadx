@@ -508,6 +508,37 @@ def test_pipeline_as_sql(new_table, execute):
 # COMMAND ----------
 
 
+def test_full_history(new_table):
+    """A rebuild must add older history, and must not lose any."""
+    archive = spark.sql(
+        "SELECT * FROM VALUES (1, 'A', DATE '2024-01-01'), (2, 'B', DATE '2024-01-01'), "
+        "(1, 'C', DATE '2024-01-02'), (2, 'B', DATE '2024-01-02'), "
+        "(1, 'C', DATE '2024-01-03') AS t(id, city, snapshot_date)"
+    )
+    loader = SCD2Loader(spark)
+    daily, rebuilt = new_table(), new_table()
+    for day in (1, 2, 3):
+        loader.load(archive.filter(f"day(snapshot_date) = {day}"), daily, "id")
+    wanted = list(
+        map(tuple, spark.table(quote_table(daily)).drop("insert_date").collect())
+    )
+    newest = archive.filter("day(snapshot_date) = 3")
+    loader.load(newest, rebuilt, "id")
+    for _ in range(2):
+        result = loader.load(archive, rebuilt, "id", full_history=True).table
+        require_rows(result.drop("insert_date"), wanted, "Rebuilt history")
+    require_error(
+        lambda: loader.load(newest, rebuilt, "id", full_history=True),
+        DataValidationError,
+        "older versions would be lost",
+    )
+    summary = loader.load(newest, rebuilt, "id")
+    require(summary.rows_inserted == 0, "No new versions after a rebuild")
+
+
+# COMMAND ----------
+
+
 def test_sql_files(new_table, execute):
     """SQL files that read each other must load, with parameters, also as a script."""
     orders = new_table()
@@ -839,6 +870,7 @@ for incremental in (False, True):
 scenarios["SCD2: empty target, optional snapshot_date, conflicting input"] = (
     test_scd2_existing_empty_target_and_invalid_batch
 )
+scenarios["SCD2: full history"] = test_full_history
 scenarios["SCD1"] = test_scd1
 scenarios["SCD1 snapshots"] = test_scd1_snapshots
 scenarios["Overwrite: whole table and slice"] = test_overwrite

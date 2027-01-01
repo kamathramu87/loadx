@@ -37,7 +37,8 @@ class LoadSummary:
         rows_updated: Rows changed in place. For SCD2, these are mostly versions that
             were closed, because their key changed or was deleted.
         rows_deleted: Rows removed from the table. Always 0 for SCD2, which closes
-            versions instead. Unknown when `OverwriteLoader` replaces a whole table.
+            versions instead. Unknown when `OverwriteLoader` or `full_history` replaces
+            a whole table.
         version: Delta version that the load wrote, or None if it wrote nothing or the
             version is unknown. Merges into an existing table do not report it.
         duration_seconds: Time that `load()` took.

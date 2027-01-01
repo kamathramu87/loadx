@@ -363,8 +363,17 @@ def _reject_conflicting_rows(
 
 
 def validate_target(
-    df_tgt: DataFrame, config: SCD2Config, source_columns: list[str]
+    df_tgt: DataFrame,
+    config: SCD2Config,
+    source_columns: list[str],
+    *,
+    allow_duplicates: bool = False,
 ) -> None:
+    """Reject a target that lacks columns or was written with other options.
+
+    With `allow_duplicates`, a key may have several active rows, because replacing the
+    table repairs that.
+    """
     required = [
         *source_columns,
         config.scd_columns.valid_from,
@@ -377,10 +386,12 @@ def validate_target(
         raise DataValidationError(f"Target DataFrame is missing columns: {missing}")
     _validate_target_open_end_date(df_tgt, config)
 
-    _validate_target_versions(df_tgt, config)
+    _validate_target_versions(df_tgt, config, allow_duplicates=allow_duplicates)
 
 
-def _validate_target_versions(df_tgt: DataFrame, config: SCD2Config) -> None:
+def _validate_target_versions(
+    df_tgt: DataFrame, config: SCD2Config, *, allow_duplicates: bool
+) -> None:
     """Reject several active versions per key, or versions that end the other way.
 
     A closed version that was not deleted ends where the next one starts. If that
@@ -421,7 +432,7 @@ def _validate_target_versions(df_tgt: DataFrame, config: SCD2Config) -> None:
     ).first()
     if stats is None:
         return
-    if (stats["active_rows"] or 0) > 1:
+    if (stats["active_rows"] or 0) > 1 and not allow_duplicates:
         raise _duplicate_active_error(df_tgt, config)
     if stats["other"] and not stats["same"]:
         raise DataValidationError(
@@ -500,6 +511,67 @@ def validate_data_freshness(
             _format_micros(latest_snapshot), _format_micros(last_snapshot)
         )
     return row["valid_from"], last_snapshot
+
+
+def validate_replacement(
+    changes: DataFrame,
+    source: SourceSummary,
+    df_tgt: DataFrame,
+    config: SCD2Config,
+    last_loaded_snapshot: int | None = None,
+) -> None:
+    """Reject a new history that would lose part of the one it replaces.
+
+    `changes` is the new history, and `df_tgt` the old one after `read_validity`.
+    """
+    names = config.scd_columns
+    valid_from = col(names.valid_from)
+    closed = f.when(~is_active(config), col(names.valid_until))
+    row = df_tgt.agg(
+        f.count(f.lit(1)).alias("rows"),
+        _micros(f.min(valid_from)).alias("first"),
+        _micros(f.max(valid_from)).alias("last"),
+        _micros(f.max(closed)).alias("closed"),
+    ).first()
+    if row is None or not row["rows"]:
+        return
+    if row["first"] is None:
+        raise DataValidationError(f"Target has no value in {names.valid_from}")
+    if source.first_snapshot > row["first"]:
+        raise DataValidationError(
+            "full_history replaces the whole table, but the source starts at "
+            f"{_format_micros(source.first_snapshot)} and the table at "
+            f"{_format_micros(row['first'])}, so older versions would be lost. Pass "
+            "every snapshot, or load without full_history to add new ones"
+        )
+    known = (row["last"], row["closed"], last_loaded_snapshot)
+    last = max(value for value in known if value is not None)
+    if source.last_snapshot < last:
+        raise OldDataExceptionError(
+            _format_micros(source.last_snapshot), _format_micros(last)
+        )
+    if config.max_delete_fraction is not None:
+        _validate_kept_keys(changes, df_tgt, config)
+
+
+def _validate_kept_keys(
+    changes: DataFrame, df_tgt: DataFrame, config: SCD2Config
+) -> None:
+    """Apply max_delete_fraction to keys that no snapshot of the source has."""
+    limit = float(config.max_delete_fraction or 0)
+    keys = df_tgt.select(*cols(config.business_keys)).distinct()
+    total = keys.count()
+    lost = keys.join(
+        changes.select(*cols(config.business_keys)),
+        on=config.business_keys,
+        how="left_anti",
+    ).count()
+    if lost / total > limit:
+        raise DataValidationError(
+            f"{lost} of the {total} keys in the table are in no snapshot of the "
+            f"source, more than max_delete_fraction={limit} allows. full_history "
+            "would remove their history"
+        )
 
 
 # ---------------------------------------------------------------------------

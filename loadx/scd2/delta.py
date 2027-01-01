@@ -8,11 +8,12 @@ from uuid import uuid4
 import pyspark.sql.functions as f
 from pyspark.sql.types import DateType, TimestampNTZType, TimestampType
 
-from loadx.exceptions import DataValidationError
+from loadx.exceptions import ConfigurationError, DataValidationError
 from loadx.plan import INSERT, UPDATE, with_change_type
 from loadx.scd2.config import UPSERT_FLAG_COLUMN
 from loadx.utils.delta import add_columns, quote_identifier, quote_table
-from loadx.utils.writes import create_table, merge
+from loadx.utils.types import fit_for_write
+from loadx.utils.writes import create_table, merge, overwrite
 
 if TYPE_CHECKING:
     from pyspark.sql import Column, DataFrame, SparkSession
@@ -77,16 +78,68 @@ def preview_changes(
     config: SCD2Config,
 ) -> DataFrame:
     """The versions that `persist_changes` would write."""
-    stored: dict[str, DataType] = {}
     if target is None:
-        names = [c for c in changes.columns if c != UPSERT_FLAG_COLUMN]
+        columns = {
+            c: f.col(quote_identifier(c))
+            for c in changes.columns
+            if c != UPSERT_FLAG_COLUMN
+        }
     else:
-        _validate_target_columns(changes, target, config)
-        _validate_changes_columns(changes, target.columns)
-        names = target.columns
-        # The MERGE converts to these, such as timestamps to a stored date.
-        fields = spark.table(quote_table(target_table)).schema.fields
-        stored = {field.name: field.dataType for field in fields}
+        columns = _stored_values(spark, changes, target_table, target, config)
+    is_new = f.col(UPSERT_FLAG_COLUMN) == "I"
+    return with_change_type(changes, f.when(is_new, INSERT).otherwise(UPDATE), columns)
+
+
+def replacement_rows(
+    spark: SparkSession,
+    changes: DataFrame,
+    target_table: str,
+    target: DataFrame,
+    config: SCD2Config,
+) -> DataFrame:
+    """A complete history with the columns and types of the table it replaces."""
+    columns = _stored_values(spark, changes, target_table, target, config)
+    rows = changes.select(*[value.alias(name) for name, value in columns.items()])
+    return fit_for_write(rows, target.schema)
+
+
+def replace_history(
+    spark: SparkSession,
+    rows: DataFrame,
+    target_table: str,
+    added: list[StructField],
+) -> RowCounts:
+    """Replace every version in the table with `rows`, in one atomic write."""
+    _validate_same_schema(spark, rows.sparkSession)
+    add_columns(spark, target_table, added)
+    return overwrite(spark, rows, quote_table(target_table), None)
+
+
+def _validate_same_schema(spark: SparkSession, source: SparkSession) -> None:
+    """A DataFrame is written by its own session, which may resolve names elsewhere."""
+    if source is spark:
+        return
+    current = "SELECT current_catalog(), current_database()"
+    if spark.sql(current).first() != source.sql(current).first():
+        raise ConfigurationError(
+            "The source DataFrame belongs to another Spark session, which uses another "
+            "schema. Create the loader with the session of the DataFrame"
+        )
+
+
+def _stored_values(
+    spark: SparkSession,
+    changes: DataFrame,
+    target_table: str,
+    target: DataFrame,
+    config: SCD2Config,
+) -> dict[str, Column]:
+    """The table's columns with their values as the table stores them."""
+    _validate_target_columns(changes, target, config)
+    _validate_changes_columns(changes, target.columns)
+    # The MERGE converts to these, such as timestamps to a stored date.
+    fields = spark.table(quote_table(target_table)).schema.fields
+    stored: dict[str, DataType] = {field.name: field.dataType for field in fields}
     types = {field.name: field.dataType for field in changes.schema.fields}
 
     def value(name: str) -> Column:
@@ -95,12 +148,7 @@ def preview_changes(
         is_time = isinstance(wanted, DateType | TimestampType | TimestampNTZType)
         return column.cast(wanted) if is_time and wanted != types[name] else column
 
-    is_new = f.col(UPSERT_FLAG_COLUMN) == "I"
-    return with_change_type(
-        changes,
-        f.when(is_new, INSERT).otherwise(UPDATE),
-        {name: value(name) for name in names},
-    )
+    return {name: value(name) for name in target.columns}
 
 
 def _validate_target_columns(

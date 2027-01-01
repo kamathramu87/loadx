@@ -13,7 +13,7 @@ from loadx.exceptions import (
     DataValidationError,
     EmptyDataExceptionError,
 )
-from loadx.plan import DELETE, INSERT, LoadPlan, with_change_type
+from loadx.plan import INSERT, LoadPlan, replacement_preview, with_change_type
 from loadx.summary import summarize
 from loadx.utils.delta import (
     add_columns,
@@ -148,9 +148,7 @@ class OverwriteLoader:
 
         def preview() -> DataFrame:
             replaced = target if replace_where is None else target.filter(replace_where)
-            return with_change_type(replaced, DELETE).unionByName(
-                with_change_type(rows, INSERT)
-            )
+            return replacement_preview(replaced, rows)
 
         def write() -> RowCounts:
             logger.info("Overwriting %s", table)

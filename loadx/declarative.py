@@ -77,7 +77,7 @@ _SQL_GENERATORS: dict[WriteStrategy, Callable[..., LoadSql]] = {
     WriteStrategy.CDC_SCD2: generate_cdc_scd2_sql,
 }
 # These need to look at the data or the table before the load.
-_NOT_IN_SQL = ("add_new_columns", "max_delete_fraction")
+_NOT_IN_SQL = ("add_new_columns", "max_delete_fraction", "full_history")
 # Set by `loadx.table` itself, so they are not options.
 _OWN_PARAMETERS = ("self", "df_src", "df_changes", "target_table", "business_keys")
 
@@ -140,8 +140,8 @@ class Table(Generic[P]):
 
         Raises:
             ConfigurationError: When a step cannot be written as SQL, such as a Python
-                UDF, when the declaration uses `add_new_columns` or
-                `max_delete_fraction`
+                UDF, when the declaration uses `add_new_columns`,
+                `max_delete_fraction` or `full_history`
             DataValidationError: When columns are missing, reserved or differ from
                 an existing table's
         """

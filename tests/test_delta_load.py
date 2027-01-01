@@ -66,7 +66,7 @@ def test_initial_load_does_not_overwrite_existing_table():
     spark.catalog.tableExists.return_value = False
     loader = SCD2Loader(spark)
     changes = MagicMock()
-    loader._process = MagicMock(return_value=(changes, 5))
+    loader._process = MagicMock(return_value=(changes, MagicMock(last_snapshot=5)))
     result = loader.load(MagicMock(), "catalog.schema.dim", "id").table
     changes.drop.assert_called_once_with("upsert_flag")
     writer = changes.drop.return_value.write
@@ -87,7 +87,7 @@ def test_existing_load_uses_full_target_and_custom_version_key():
     target.columns = ["id", "start", "end"]
     loader = SCD2Loader(spark)
     changes = MagicMock()
-    loader._process = MagicMock(return_value=(changes, 5))
+    loader._process = MagicMock(return_value=(changes, MagicMock(last_snapshot=5)))
     changes.columns = [
         *target.columns,
         "snapshot_date",
@@ -113,7 +113,7 @@ def test_load_rejects_missing_output_columns_even_for_empty_target():
     spark.table.return_value.columns = ["id", "valid_from", "valid_until"]
     loader = SCD2Loader(spark)
     changes = MagicMock()
-    loader._process = MagicMock(return_value=(changes, 5))
+    loader._process = MagicMock(return_value=(changes, MagicMock(last_snapshot=5)))
     changes.columns = [
         "id",
         "valid_from",
