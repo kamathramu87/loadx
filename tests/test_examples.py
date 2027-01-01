@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from pyspark.errors import AnalysisException
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 RUN_ALL = EXAMPLES / "run_all.py"
@@ -41,6 +42,25 @@ def run(path, spark, parameters, run_notebook=None):
     for number, cell in enumerate(path.read_text().split("# COMMAND ----------")):
         # Magic cells, such as %pip, are comments.
         exec(compile(cell, f"{name(path)}, cell {number}", "exec"), names)
+
+
+@pytest.fixture(autouse=True)
+def query_parameters(spark, monkeypatch):
+    """Fill in dates as text where open source Delta 4 rejects parameters.
+
+    Databricks accepts them, as its integration job tests with SQL files.
+    """
+    try:
+        spark.sql("SELECT :a", args={"a": 1}).collect()
+    except AnalysisException:
+        original = type(spark).sql
+
+        def sql(self, query, args=None, **options):
+            for key, value in (args or {}).items():
+                query = query.replace(f":{key}", f"DATE '{value}'")
+            return original(self, query, **options)
+
+        monkeypatch.setattr(type(spark), "sql", sql)
 
 
 @pytest.fixture
