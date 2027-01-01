@@ -8,7 +8,7 @@
 # MAGIC Bob left, so Bob has no active version. With `enable_latest_record_flag=True`, `latest_record_flag`
 # MAGIC still finds the last one. Switch it on from the first load.
 # MAGIC
-# MAGIC Docs: [Flag the latest version](https://kamathramu87.github.io/loadx/load/scd2/#flag-the-latest-version)
+# MAGIC Docs: [Flag the latest version](https://www.ramukamath.com/loadx/load/scd2/#flag-the-latest-version)
 
 # COMMAND ----------
 

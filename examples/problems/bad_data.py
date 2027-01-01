@@ -7,7 +7,7 @@
 # MAGIC # What happens with bad data
 # MAGIC loadx checks the source before it writes. Each load below is refused, and the table stays the same.
 # MAGIC
-# MAGIC Docs: [Common problems](https://kamathramu87.github.io/loadx/reference/common-problems/)
+# MAGIC Docs: [Common problems](https://www.ramukamath.com/loadx/reference/common-problems/)
 
 # COMMAND ----------
 

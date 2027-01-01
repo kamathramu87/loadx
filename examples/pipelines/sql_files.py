@@ -11,7 +11,7 @@
 # MAGIC In a project, the files sit next to the notebook and you pass paths such as `sql/01_paid.sql`.
 # MAGIC This notebook writes them to a temporary folder first, so that it works on its own.
 # MAGIC
-# MAGIC Docs: [Run SQL files](https://kamathramu87.github.io/loadx/guides/sql-files/)
+# MAGIC Docs: [Run SQL files](https://www.ramukamath.com/loadx/guides/sql-files/)
 
 # COMMAND ----------
 

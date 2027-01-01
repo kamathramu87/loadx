@@ -7,7 +7,7 @@
 # MAGIC # Append events
 # MAGIC `AppendLoader` adds rows and leaves the existing ones alone. Use it for events that never change.
 # MAGIC
-# MAGIC Docs: [Append](https://kamathramu87.github.io/loadx/load/append/)
+# MAGIC Docs: [Append](https://www.ramukamath.com/loadx/load/append/)
 
 # COMMAND ----------
 

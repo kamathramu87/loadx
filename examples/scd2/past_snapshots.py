@@ -10,7 +10,7 @@
 # MAGIC
 # MAGIC This needs loadx 0.8.0.
 # MAGIC
-# MAGIC Docs: [Load past snapshots](https://kamathramu87.github.io/loadx/guides/history-load/)
+# MAGIC Docs: [Load past snapshots](https://www.ramukamath.com/loadx/guides/history-load/)
 
 # COMMAND ----------
 

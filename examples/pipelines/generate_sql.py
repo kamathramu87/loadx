@@ -8,7 +8,7 @@
 # MAGIC loadx can write a whole load as a Spark SQL script. Anyone can read it and run it without Python,
 # MAGIC for example in a SQL warehouse.
 # MAGIC
-# MAGIC Docs: [Generate SQL](https://kamathramu87.github.io/loadx/guides/generate-sql/)
+# MAGIC Docs: [Generate SQL](https://www.ramukamath.com/loadx/guides/generate-sql/)
 
 # COMMAND ----------
 

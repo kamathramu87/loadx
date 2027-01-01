@@ -8,7 +8,7 @@
 # MAGIC The source gets a new column. By default the load stops. With `add_new_columns=True`, every loader
 # MAGIC adds the column to the table, and existing rows get nulls.
 # MAGIC
-# MAGIC Docs: [Add new columns](https://kamathramu87.github.io/loadx/guides/new-columns/)
+# MAGIC Docs: [Add new columns](https://www.ramukamath.com/loadx/guides/new-columns/)
 
 # COMMAND ----------
 

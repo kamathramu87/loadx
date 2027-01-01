@@ -8,7 +8,7 @@
 # MAGIC `transform()` works out the same changes as `load()` but writes nothing. Use it when you want to
 # MAGIC write the merge, or when the table is not a Delta table.
 # MAGIC
-# MAGIC Docs: [Merge rows yourself](https://kamathramu87.github.io/loadx/guides/transform/)
+# MAGIC Docs: [Merge rows yourself](https://www.ramukamath.com/loadx/guides/transform/)
 
 # COMMAND ----------
 

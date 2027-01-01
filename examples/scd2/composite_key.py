@@ -8,7 +8,7 @@
 # MAGIC A product has one price per country, so the key is `country` plus `product_id`. The date is in
 # MAGIC `price_date`, which `date_column` tells loadx.
 # MAGIC
-# MAGIC Docs: [SCD2 options](https://kamathramu87.github.io/loadx/load/scd2/#options)
+# MAGIC Docs: [SCD2 options](https://www.ramukamath.com/loadx/load/scd2/#options)
 
 # COMMAND ----------
 

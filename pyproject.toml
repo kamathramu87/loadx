@@ -24,8 +24,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://kamathramu87.github.io/loadx"
-Documentation = "https://kamathramu87.github.io/loadx"
+Homepage = "https://www.ramukamath.com/loadx"
+Documentation = "https://www.ramukamath.com/loadx"
 Repository = "https://github.com/kamathramu87/loadx"
 
 [dependency-groups]

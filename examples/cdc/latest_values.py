@@ -8,7 +8,7 @@
 # MAGIC The source lists what happened to each row: one insert, update or delete at a time.
 # MAGIC `CDCLoader.load_scd1()` applies them, and removes deleted rows.
 # MAGIC
-# MAGIC Docs: [Change feed](https://kamathramu87.github.io/loadx/load/cdc/)
+# MAGIC Docs: [Change feed](https://www.ramukamath.com/loadx/load/cdc/)
 
 # COMMAND ----------
 

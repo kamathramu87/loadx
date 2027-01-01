@@ -11,7 +11,7 @@
 # MAGIC
 # MAGIC This needs loadx 0.8.0.
 # MAGIC
-# MAGIC Docs: [Rebuild a table](https://kamathramu87.github.io/loadx/guides/history-load/#rebuild-a-table)
+# MAGIC Docs: [Rebuild a table](https://www.ramukamath.com/loadx/guides/history-load/#rebuild-a-table)
 
 # COMMAND ----------
 

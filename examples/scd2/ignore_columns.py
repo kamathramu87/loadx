@@ -7,7 +7,7 @@
 # MAGIC # A column that changes on every run
 # MAGIC `updated_at` is stored, but a change in it does not create a version. `batch_id` is not stored at all.
 # MAGIC
-# MAGIC Docs: [Ignore a column](https://kamathramu87.github.io/loadx/load/scd2/#ignore-a-column)
+# MAGIC Docs: [Ignore a column](https://www.ramukamath.com/loadx/load/scd2/#ignore-a-column)
 
 # COMMAND ----------
 

@@ -8,7 +8,7 @@
 # MAGIC Set `source_type=SourceType.INCREMENTAL`. A missing row is then left alone instead of being closed,
 # MAGIC and the table has no `delete_flag`.
 # MAGIC
-# MAGIC Docs: [Partial snapshots](https://kamathramu87.github.io/loadx/load/scd2/#partial-snapshots)
+# MAGIC Docs: [Partial snapshots](https://www.ramukamath.com/loadx/load/scd2/#partial-snapshots)
 
 # COMMAND ----------
 

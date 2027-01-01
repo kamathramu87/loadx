@@ -8,7 +8,7 @@
 # MAGIC The codes of AWS DMS, Debezium and Delta work as they are. Describe any others with
 # MAGIC `CDCOperations`. This example uses the codes of SQL Server.
 # MAGIC
-# MAGIC Docs: [Operation codes](https://kamathramu87.github.io/loadx/load/cdc/#operation-codes)
+# MAGIC Docs: [Operation codes](https://www.ramukamath.com/loadx/load/cdc/#operation-codes)
 
 # COMMAND ----------
 
