@@ -46,9 +46,11 @@ jobs:
           DATABRICKS_AUTH_TYPE: oauth-m2m
           DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
           DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+        # Outside the checkout, where the CLI would use the dev workspace from databricks.yml.
+        working-directory: ${{ runner.temp }}
         # Prints only the result. The full answer names the account, and these logs are public.
         run: |
-          databricks workspace import-dir examples /Shared/loadx-examples --overwrite
+          databricks workspace import-dir "$GITHUB_WORKSPACE/examples" /Shared/loadx-examples --overwrite
           databricks jobs submit -o json --timeout 70m --json '{
             "run_name": "loadx-examples",
             "timeout_seconds": 3600,
