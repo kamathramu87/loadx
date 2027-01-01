@@ -255,6 +255,116 @@
   }
 }
 
+/* A list of questions drawn as a tree: "yes" leads to a strategy, "no" to the next question. */
+.md-typeset .decision-tree > ol {
+  list-style: none;
+  margin: 1.5rem 0;
+  padding: 0;
+}
+
+.md-typeset .decision-tree > ol > li {
+  margin: 0;
+  padding-bottom: 2.4rem;
+  position: relative;
+}
+
+.md-typeset .decision-tree > ol > li:last-child {
+  padding-bottom: 0;
+}
+
+/* The line down to the next question, and its label. */
+.md-typeset .decision-tree > ol > li:not(:last-child)::before {
+  border-left: 2px solid var(--loadx-line);
+  bottom: 0;
+  content: "";
+  left: 1.2rem;
+  position: absolute;
+  top: 0;
+}
+
+.md-typeset .decision-tree > ol > li:not(:last-child)::after {
+  bottom: 0.6rem;
+  color: var(--md-default-fg-color--light);
+  content: "No";
+  font-size: 0.7rem;
+  font-weight: 700;
+  left: 1.8rem;
+  line-height: 1.2rem;
+  position: absolute;
+}
+
+.md-typeset .decision-tree > ol > li > p {
+  background-color: var(--md-code-bg-color);
+  border: 1px solid var(--loadx-line);
+  border-radius: 0.3rem;
+  font-size: 0.7rem;
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  position: relative;
+}
+
+.md-typeset .decision-tree > ol > li > p strong {
+  display: block;
+  font-size: 0.8rem;
+}
+
+.md-typeset .decision-tree > ol > li > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0.6rem 0 0 2.6rem;
+}
+
+.md-typeset .decision-tree > ol > li > ul > li {
+  border: 1px solid var(--loadx-line);
+  border-left: 0.2rem solid var(--loadx-amber);
+  border-radius: 0.3rem;
+  font-size: 0.7rem;
+  margin: 0;
+  padding: 0.4rem 0.7rem;
+  position: relative;
+}
+
+.md-typeset .decision-tree > ol > li > ul > li + li {
+  margin-top: 0.5rem;
+}
+
+.md-typeset .decision-tree > ol > li:first-child::before {
+  top: 50%;
+}
+
+/* The line from a question to its strategy. */
+.md-typeset .decision-tree > ol > li > ul > li::before {
+  border-top: 2px solid var(--loadx-line);
+  content: "";
+  left: -1.55rem;
+  position: absolute;
+  top: 50%;
+  width: 1.35rem;
+}
+
+.md-typeset .decision-tree > ol > li:last-child > ul > li::before {
+  display: none;
+}
+
+/* With enough room, strategies stand to the right of their question. */
+@media screen and (min-width: 60em) {
+  .md-typeset .decision-tree > ol > li {
+    align-items: center;
+    column-gap: 1.6rem;
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+  }
+
+  .md-typeset .decision-tree > ol > li > ul {
+    padding: 0;
+  }
+
+  .md-typeset .decision-tree > ol > li > ul > li::before {
+    left: -1.8rem;
+    width: 1.6rem;
+  }
+}
+
 .md-typeset .grid.cards > ul > li {
   border: 1px solid var(--loadx-line);
   border-radius: 0.3rem;

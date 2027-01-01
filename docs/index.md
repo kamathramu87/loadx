@@ -55,7 +55,7 @@ changed:
 
 </div>
 
-Not sure? See [choose a strategy](load/index.md).
+Not sure? Follow the [decision tree](load/index.md).
 
 ## What you get
 
