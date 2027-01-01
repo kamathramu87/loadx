@@ -299,6 +299,41 @@ def test_output_name_checks_ignore_case(columns, message):
         validate_config(config)
 
 
+@pytest.mark.parametrize("days", [(1, 2, 3, 4), (2, 3, 4)])
+def test_a_history_is_read_once_to_compute_its_changes(spark, tmp_path, days):
+    """Collecting the snapshot dates from the rows doubled the cost of the load.
+
+    Ordering those dates also made Spark warn about a window without partitions.
+    """
+    schema = "id int, city string, snapshot_date string"
+    rows = [
+        (key, city, f"2024-01-0{day}")
+        for day, cities in enumerate(["AB", "A", "AC", "DC"], start=1)
+        for key, city in enumerate(cities)
+    ]
+    path = str(tmp_path / "source")
+    source = spark.createDataFrame(rows, schema)
+    source.filter(f.col("snapshot_date") >= f"2024-01-0{days[0]}").write.parquet(path)
+    target = None
+    if days[0] == 2:
+        first = spark.createDataFrame([r for r in rows if r[2] == "2024-01-01"], schema)
+        target = SCD2Loader(spark).transform(first, "id").drop("upsert_flag")
+    changes = SCD2Loader(spark).transform(spark.read.parquet(path), "id", df_tgt=target)
+    plan = changes._jdf.queryExecution().executedPlan().toString()
+    assert plan.count("FileScan parquet") == 1
+    assert "Exchange SinglePartition" not in plan
+    versions = [
+        (r.id, r.city, r.valid_from.day, r.valid_until.day, r.delete_flag)
+        for r in changes.collect()
+    ]
+    assert sorted(versions) == [
+        (0, "A", 1, 4, False),
+        (0, "D", 4, 31, False),
+        (1, "B", 1, 2, True),
+        (1, "C", 3, 31, False),
+    ]
+
+
 def test_a_snapshot_is_read_once_to_compute_its_changes(spark, tmp_path):
     """Reading a large source again for each step dominated the load time."""
     path = str(tmp_path / "source")

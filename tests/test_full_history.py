@@ -212,11 +212,24 @@ def test_rejects_other_options_than_the_table_has(spark, table, options):
     assert stored(spark, table) == before
 
 
+def test_skipped_snapshots_do_not_look_like_deletions(spark, table):
+    """Days before the last loaded one are ignored, also as the next day of a version."""
+    rows = [(1, "A", day) for day in range(1, 6)]
+    for day in (1, 3):
+        SCD2Loader(spark).load(archive(spark, rows, [day]), table, "id")
+    SCD2Loader(spark).load(archive(spark, rows, range(1, 6)), table, "id")
+    assert versions(spark, table) == [(1, "A", 1, 31)]
+
+
 def test_keys_without_any_snapshot(spark, table):
     load_daily(spark, table)
     only_first = archive(spark, [row for row in ROWS if row[0] == 1])
     with pytest.raises(DataValidationError, match="1 of the 2 keys"):
         rebuild(spark, only_first, table, max_delete_fraction=0)
+    other_type = only_first.withColumn("id", only_first["id"].cast("bigint"))
+    with pytest.raises(DataValidationError, match="1 of the 2 keys"):
+        rebuild(spark, other_type, table, max_delete_fraction=0)
+    rebuild(spark, other_type, table, max_delete_fraction=0.5)
     rebuild(spark, only_first, table)
     assert versions(spark, table) == [(1, "A", 1, 2), (1, "C", 2, 31)]
 
