@@ -1,13 +1,36 @@
 # Choose a strategy
 
-Two questions decide it: what does your source hold, and do you need old values?
+Start at the top and stop at the first yes.
 
-| Your source holds | Latest values only | Full history |
-|---|---|---|
-| Rows, as a snapshot or only the changed ones | [SCD1](scd1.md) | [SCD2](scd2.md) |
-| Insert, update and delete records | [CDC](cdc.md) with `load_scd1()` | [CDC](cdc.md) with `load_scd2()` |
-| Rows that replace a table or a slice of it | [Overwrite](overwrite.md) | |
-| Only new rows that never change, such as events | [Append](append.md) | |
+<div class="decision-tree" markdown>
+
+1.  **Does the source list inserts, updates and deletes?**
+    Debezium, AWS DMS and Delta change data feed do.
+
+    - Yes, and old values matter: [CDC with history](cdc.md), `load_scd2()`
+    - Yes, latest values only: [CDC without history](cdc.md), `load_scd1()`
+
+2.  **Do you need the old values when a row changes?**
+    For example, the department an employee was in last year.
+
+    - Yes: [Keep history (SCD2)](scd2.md)
+
+3.  **Does every load bring only new rows that never change?**
+    Events and log records do, if no load is ever repeated.
+
+    - Yes: [Append](append.md)
+
+4.  **Should each load replace the whole table, or a whole slice of it?**
+    A slice is a part such as one day. Rows missing from the source go away.
+
+    - Yes: [Overwrite](overwrite.md)
+
+5.  **Otherwise, update the rows by key**
+    Changed rows are updated, new ones are added and missing ones stay.
+
+    - Use: [Update in place (SCD1)](scd1.md)
+
+</div>
 
 ## Compare them
 
