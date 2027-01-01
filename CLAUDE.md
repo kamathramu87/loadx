@@ -94,7 +94,7 @@ loadx/
     └── logging_config.py    # Centralized logging
 ```
 
-Outside the package, `databricks.yml`, `resources/`, `notebooks/` and `scripts/build_bundle_wheel.py` define a Databricks bundle job that tests the built wheel against real Delta tables.
+Outside the package, `databricks.yml`, `resources/`, `notebooks/` and `scripts/build_bundle_wheel.py` define a Databricks bundle job that tests the built wheel against real Delta tables. `examples/` has one self-contained Databricks notebook per scenario, listed in `docs/examples.md` and `examples/run_all.py`. `tests/test_examples.py` runs them all locally with stand-ins for `dbutils` and `display`. `.github/workflows/examples.yml` copies the folder to the Free Edition workspace after merges that change it, and runs them all there.
 
 ### Data Flow
 

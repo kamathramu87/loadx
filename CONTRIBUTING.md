@@ -158,6 +158,23 @@ The test tables go in the `workspace.default` schema and are dropped after each
 scenario. The workflow logs are public, so avoid printing account details in them. For
 a failed run, open the job in Databricks to see which scenario failed.
 
+## Running the example notebooks on Databricks
+
+When a merge to `main` changes `examples/`, the `Example notebooks` workflow copies the folder to
+`/Shared/loadx-examples` in the same Free Edition workspace. It then starts `run_all` there as a
+one-time run and fails if a notebook fails. You can also start it from the Actions tab, for example
+after a release, because the notebooks install loadx from PyPI.
+
+It uses the same credentials as the integration tests and its own schema,
+`workspace.loadx_examples_ci`. Let it create that schema once, in the SQL editor:
+
+```sql
+GRANT CREATE SCHEMA ON CATALOG workspace TO `<application ID>`;
+```
+
+Each copy replaces changes made to the notebooks there, so clone a notebook before editing it.
+Notebooks that were renamed or deleted in the repository stay until you delete them by hand.
+
 ## Security checks and dependency updates
 
 The `Security` workflow runs on every pull request, on every merge and each Monday:

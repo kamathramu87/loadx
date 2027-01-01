@@ -90,6 +90,7 @@ spark.sql(
 
 ## What's next
 
+- [Databricks examples](examples.md): one notebook per scenario.
 - [Keep history](load/scd2.md): deletions, partial snapshots and options.
 - [Choose a strategy](load/index.md) if you do not need history.
 - [Load past snapshots](guides/history-load.md) in one call.
