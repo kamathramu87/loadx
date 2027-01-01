@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import pyspark.sql.functions as f
 import pytest
 from pyspark.sql.utils import AnalysisException
 
@@ -226,7 +227,7 @@ def test_keys_without_any_snapshot(spark, table):
     only_first = archive(spark, [row for row in ROWS if row[0] == 1])
     with pytest.raises(DataValidationError, match="1 of the 2 keys"):
         rebuild(spark, only_first, table, max_delete_fraction=0)
-    other_type = only_first.withColumn("id", only_first["id"].cast("bigint"))
+    other_type = only_first.withColumn("id", f.col("id").cast("bigint"))
     with pytest.raises(DataValidationError, match="1 of the 2 keys"):
         rebuild(spark, other_type, table, max_delete_fraction=0)
     rebuild(spark, other_type, table, max_delete_fraction=0.5)

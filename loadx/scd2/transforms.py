@@ -65,6 +65,11 @@ def cols(names: list[str]) -> list[Column]:
 
 MAX_REPORTED_CONFLICTS = 5
 
+# Snapshot dates become part of the query, which Spark Connect limits in size.
+MAX_COLLECTED_SNAPSHOTS = 10_000
+
+MICROS_PER_MINUTE = 60_000_000
+
 
 def validate_config(config: SCD2Config) -> None:
     if not config.business_keys:
@@ -226,9 +231,8 @@ class SourceSummary:
     first_snapshot: int  # epoch microseconds
     last_snapshot: int
     has_duplicates: bool  # exact copies of a row
-    # Each snapshot date in order. Only with source_type "full": other sources may
-    # have a date per row, which would be too many to collect.
-    snapshots: tuple[int, ...] = ()
+    # Every snapshot date in order, or None if the dates must be read from the rows.
+    snapshots: tuple[int, ...] | None = None
 
 
 def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> SourceSummary:
@@ -260,11 +264,16 @@ def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> SourceSummary
         )
         .withColumn(fraction_column, _is_too_precise(col(date_column), config))
     )
-    snapshots = (
-        f.collect_set(_micros(col(date_column)))
-        if config.source_type == SourceType.FULL
-        else f.lit(None)
-    )
+    snapshots = f.lit(None)
+    if config.source_type == SourceType.FULL:
+        dates = f.collect_set(_micros(col(date_column)))
+        # Spark evaluates current_timestamp() again in the next query, so a date made
+        # from it would not be found there. Within this query it has one value.
+        age = _micros(f.current_timestamp()) - _micros(col(date_column))
+        is_current = f.max(age.between(0, MICROS_PER_MINUTE))
+        snapshots = f.when(
+            (f.size(dates) <= MAX_COLLECTED_SNAPSHOTS) & ~is_current, dates
+        )
     has_null = f.greatest(*[c.isNull() for c in cols(keys)], f.lit(False))
     stats = groups.agg(
         f.max(unparsed_column).alias("unparsed"),
@@ -290,11 +299,15 @@ def validate_source_rows(df_src: DataFrame, config: SCD2Config) -> SourceSummary
         _reject_conflicting_rows(
             df_src.withColumn(date_column, snapshot_date), config, keys
         )
+    first, last = stats["first_snapshot"], stats["last_snapshot"]
+    snapshot_dates = stats["snapshots"]
+    if first == last:  # fixed_snapshot_date() keeps it, even if it is the current time
+        snapshot_dates = [last]
     return SourceSummary(
-        first_snapshot=stats["first_snapshot"],
-        last_snapshot=stats["last_snapshot"],
+        first_snapshot=first,
+        last_snapshot=last,
         has_duplicates=stats["repeated"],
-        snapshots=tuple(sorted(stats["snapshots"] or ())),
+        snapshots=tuple(sorted(snapshot_dates)) if snapshot_dates else None,
     )
 
 
@@ -822,6 +835,8 @@ def handle_incremental_load(
     df = df_src.filter(
         (snapshot_date > tgt_max_date) & (snapshot_date >= last_snapshot_date)
     ).union(df_tgt_base.select(*cols(df_src.columns)))
+    if source.snapshots is None:
+        return df, source
     new_snapshots = [
         s for s in source.snapshots if s > tgt_max_micros and s >= last_snapshot_micros
     ]
@@ -945,12 +960,10 @@ def process_deletions(
     date = col(date_col)
     last_snapshot = f.timestamp_micros(f.lit(source.last_snapshot))
 
-    if len(source.snapshots) <= 2:
-        df = df.withColumn(
-            COL_NEXT_DATE_AVAILABLE, f.when(date < last_snapshot, last_snapshot)
-        )
+    if source.snapshots is None:
+        df = _with_next_date_from_rows(df, date_col)
     else:
-        df = _with_next_snapshot_date(df, date_col, source.snapshots)
+        df = _with_next_date(df, date_col, source.snapshots)
 
     window = Window.partitionBy(*cols(config.business_keys)).orderBy(date)
     df = df.withColumn(COL_DATE_LEAD, f.lead(date).over(window))
@@ -973,13 +986,32 @@ def process_deletions(
     return df.select(*cols(others), f.inline(events))
 
 
-def _with_next_snapshot_date(
+def _with_next_date(
     df: DataFrame, date_col: str, snapshots: tuple[int, ...]
 ) -> DataFrame:
-    """Add the snapshot date that follows the one of each row.
+    """Add the snapshot date that follows the one of each row, or null for the last.
 
-    Finding the dates in `df` instead would compute `df` a second time.
+    Finding the dates in `df` instead would compute `df` a second time. The query
+    fails for a date that is not in `snapshots`: the source then changed after it was
+    validated, and keys would look deleted.
     """
+    date = col(date_col)
+    changed = f.raise_error(
+        f.lit(
+            f"loadx: {date_col} has other values than when the source was validated. "
+            "Write the source to a table first, or use fixed dates"
+        )
+    ).cast(TimestampType())
+    last = f.timestamp_micros(f.lit(snapshots[-1]))
+    if len(snapshots) <= 2:
+        first = f.timestamp_micros(f.lit(snapshots[0]))
+        next_date = (
+            f.when(date == last, f.lit(None).cast(TimestampType()))
+            .when(date == first, last)
+            .otherwise(changed)
+        )
+        return df.withColumn(COL_NEXT_DATE_AVAILABLE, next_date)
+
     date_col_r = f"{date_col}{SNAPSHOT_DATE_SUFFIX}"
     # One text, because an expression per date would make the query plan very large.
     pairs = f.split(f.lit(",".join(f"{a} {b}" for a, b in pairwise(snapshots))), ",")
@@ -992,9 +1024,31 @@ def _with_next_snapshot_date(
             f.timestamp_micros(pair[1].cast("bigint")).alias(COL_NEXT_DATE_AVAILABLE),
         )
     )
-    return df.join(
-        f.broadcast(next_dates), col(date_col) == col(date_col_r), "left"
-    ).drop(date_col_r)
+    found = f.col(COL_NEXT_DATE_AVAILABLE)
+    return (
+        df.join(f.broadcast(next_dates), date == col(date_col_r), "left")
+        .withColumn(
+            COL_NEXT_DATE_AVAILABLE,
+            f.when(found.isNotNull() | (date == last), found).otherwise(changed),
+        )
+        .drop(date_col_r)
+    )
+
+
+def _with_next_date_from_rows(df: DataFrame, date_col: str) -> DataFrame:
+    """Like `_with_next_date`, for dates that are too many or not fixed."""
+    date_col_r = f"{date_col}{SNAPSHOT_DATE_SUFFIX}"
+    snapshot_dates = (
+        df.select(col(date_col).alias(date_col_r))
+        .distinct()
+        .withColumn(
+            COL_NEXT_DATE_AVAILABLE,
+            f.lead(col(date_col_r)).over(Window.orderBy(col(date_col_r))),
+        )
+    )
+    return df.join(snapshot_dates, col(date_col) == col(date_col_r), "left").drop(
+        date_col_r
+    )
 
 
 def validate_deletions(df: DataFrame, config: SCD2Config) -> None:
