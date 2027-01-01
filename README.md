@@ -63,6 +63,9 @@ The first load creates the table. The second closes the old version and adds the
 | Load the result of SQL files | [`run_sql_files()`](https://kamathramu87.github.io/loadx/guides/sql-files/) |
 | Write a load as SQL | [`generate_sql()`](https://kamathramu87.github.io/loadx/guides/generate-sql/) |
 
+To try these in Databricks, open the
+[example notebooks](https://kamathramu87.github.io/loadx/examples/), one per scenario.
+
 If a load fails, look up the error under
 [common problems](https://kamathramu87.github.io/loadx/reference/common-problems/). To work on
 loadx itself, see

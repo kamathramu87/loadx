@@ -28,6 +28,7 @@ sync:
     - loadx/**
     - tests/**
     - docs/**
+    - examples/**
     - site/**
     - .claude/**
     - .github/**
