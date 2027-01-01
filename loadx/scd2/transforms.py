@@ -502,6 +502,42 @@ def validate_data_freshness(
     return row["valid_from"], last_snapshot
 
 
+def validate_covers_target(
+    source: SourceSummary,
+    df_tgt: DataFrame,
+    config: SCD2Config,
+    last_loaded_snapshot: int | None = None,
+) -> None:
+    """Reject a source that would lose the start or end of the history it replaces.
+
+    The target is not validated any further, because replacing it can be a repair.
+    """
+    names = config.scd_columns
+    valid_from = col(names.valid_from)
+    closed = f.when(~is_active(config), col(names.valid_until))
+    row = df_tgt.agg(
+        _micros(f.min(valid_from)).alias("first"),
+        _micros(f.max(valid_from)).alias("last"),
+        _micros(f.max(closed)).alias("closed"),
+    ).first()
+    if row is None or row["first"] is None:
+        return
+    if source.first_snapshot > row["first"]:
+        raise DataValidationError(
+            "full_history replaces the whole table, but the source starts at "
+            f"{_format_micros(source.first_snapshot)} and the table at "
+            f"{_format_micros(row['first'])}, so older versions would be lost. Pass "
+            "every snapshot, or load without full_history to add new ones"
+        )
+    # Closing a version is the only trace of some loads, if none was recorded.
+    recorded = last_loaded_snapshot or row["closed"] or row["last"]
+    last = max(row["last"], recorded)
+    if source.last_snapshot < last:
+        raise OldDataExceptionError(
+            _format_micros(source.last_snapshot), _format_micros(last)
+        )
+
+
 # ---------------------------------------------------------------------------
 # Utilities
 # ---------------------------------------------------------------------------

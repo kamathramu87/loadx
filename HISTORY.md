@@ -1,6 +1,14 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+- Add `full_history=True` to `SCD2Loader.load()`, `preview()` and `@loadx.table`. It builds the
+  whole table again from a source with every snapshot, in one atomic write, so older history,
+  late snapshots and corrections can be added to an existing table. A source that lacks the
+  table's first or latest snapshots is rejected.
+
 0.7.0 (2026-12-30)
 ------------------
 

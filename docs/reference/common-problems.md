@@ -10,11 +10,12 @@ cause and run the load again.
 
 | Error or symptom | Cause | Fix |
 |---|---|---|
-| `Source data (...) is older than target data (...)` | The table was already loaded with a later snapshot. | Load snapshots in date order. To add older history, load everything into a new table; see [load past snapshots](../guides/history-load.md). |
+| `Source data (...) is older than target data (...)` | The table was already loaded with a later snapshot. | Load snapshots in date order. To add older history, [rebuild the table](../guides/history-load.md#rebuild-a-table). |
+| `full_history replaces the whole table, but the source starts at ...` | The source lacks the table's first snapshots, for example because a daily job ran with `full_history=True`. | Pass every snapshot, or remove `full_history` to add new ones. |
 | `Missing required columns: ['snapshot_date']` | The source has no column with the default date name, or a business key is misspelled. | Pass your column's name as `date_column`. If the data has no date, add one: `df.withColumn("snapshot_date", f.current_date())`, with `f` from `import pyspark.sql.functions as f`. |
 | `contains a value that cannot be parsed as a timestamp` | The date is a string in a format such as `31/01/2024`. | Parse it first: `f.to_date("snapshot_date", "dd/MM/yyyy")`. |
 | `was already loaded with different rows` | That date already started new versions, and the rows sent now differ from the table. | Send the correction with a later snapshot date. |
-| A corrected row does not appear, and there is no error | Rows dated before the latest `valid_from` in the table are ignored. | Send the correction with a later snapshot date. |
+| A corrected row does not appear, and there is no error | Rows dated before the latest `valid_from` in the table are ignored. | Send the correction with a later snapshot date, or [rebuild the table](../guides/history-load.md#rebuild-a-table). |
 | `more than max_delete_fraction=... allows` | Too many keys are missing from the snapshot. | Check that the extract is complete. If the deletions are real, load once with a higher limit. |
 | `has a time of day, but validity_type is 'date'` | Two snapshots on one day would get the same `valid_from`. | Pass whole dates: `df.withColumn("snapshot_date", f.to_date("snapshot_date"))`, or use timestamps. |
 | `has fractions of a second, but validity_end 'inclusive'` | Versions end one second before the next, so they need whole seconds. | Truncate: `f.date_trunc("second", "snapshot_date")`. |

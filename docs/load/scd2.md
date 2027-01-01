@@ -155,7 +155,7 @@ versions is not enough, because the versions they replaced would stay closed.
 3. Load the snapshots again in date order.
 
 Delta can only restore versions whose files `VACUUM` has not removed. For anything older,
-load all snapshots into a new table.
+[rebuild the table](../guides/history-load.md#rebuild-a-table) from all its snapshots.
 
 ## Options
 
@@ -172,6 +172,7 @@ load all snapshots into a new table.
 | `validity_end` | `"exclusive"` | `"inclusive"` ends a version one second or one day [before the next one starts](#dates-timestamps-and-overlap) |
 | `enable_latest_record_flag` | `False` | Adds `latest_record_flag` |
 | `add_new_columns` | `False` | Adds [new source columns](../guides/new-columns.md) to the table |
+| `full_history` | `False` | [Builds the whole table again](../guides/history-load.md#rebuild-a-table) from a source with every snapshot |
 | `max_delete_fraction` | `None` | Largest share of keys, from 0 to 1, that may [disappear between two snapshots](#guard-against-incomplete-snapshots) |
 
 Signatures and types are in the [API reference](../api/scd2/loader.md).

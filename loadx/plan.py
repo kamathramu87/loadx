@@ -48,3 +48,8 @@ def with_change_type(
         change_type = f.lit(change_type)
     values = ["*"] if columns is None else [c.alias(n) for n, c in columns.items()]
     return df.select(change_type.alias(CHANGE_TYPE_COLUMN), *values)
+
+
+def replacement_preview(target: DataFrame, rows: DataFrame) -> DataFrame:
+    """Every row of the table as deleted, and its replacements as inserted."""
+    return with_change_type(target, DELETE).unionByName(with_change_type(rows, INSERT))

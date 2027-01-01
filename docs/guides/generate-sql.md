@@ -97,7 +97,7 @@ Use the same script for every load. The table matches what `load()` writes, incl
 - **The column list is fixed.** Generate the script again when the source columns change.
 - **One late snapshot can slip through.** If the load before it changed nothing, the script
   cannot tell that the snapshot is late. `load()` can.
-- **`max_delete_fraction` and `add_new_columns`** only work with `load()`. A table that uses them raises
+- **`max_delete_fraction`, `add_new_columns` and `full_history`** only work with `load()`. A table that uses them raises
   an error.
 - **Types are not converted.** Columns must have the types of the target, with struct fields in
   the same order. Only the size of integers and the number of digits before the decimal point
