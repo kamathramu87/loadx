@@ -13,8 +13,9 @@ loader.load(
 )
 ```
 
-You get the same versions as loading the snapshots one at a time. Only `insert_date` differs,
-because everything is written at once. Afterwards, load each new snapshot without
+You get the same versions as loading the snapshots one at a time. `insert_date` differs,
+because everything is written at once, and so does `row_hash` in versions from before a column
+was added. Afterwards, load each new snapshot without
 `full_history`.
 
 ## Rebuild a table
@@ -29,7 +30,8 @@ write. Use it to:
 
 The table keeps its columns, types, partitions and properties. Every row is replaced, so
 `insert_date` becomes the time of the rebuild. Call `preview()` with the same arguments to see
-the rows first. To undo a rebuild, [restore the table](../load/scd2.md#replay-older-snapshots).
+the rows first. With `add_new_columns`, the columns are added before the
+write and stay if it fails. To undo a rebuild, [restore the table](../load/scd2.md#replay-older-snapshots).
 
 Without `full_history`, rows older than the table's newest version are **skipped without an
 error**, and a source that is entirely older raises `OldDataExceptionError`.
@@ -58,6 +60,10 @@ def dim_employee(run_date):
 - **Pass every snapshot.** A source that starts after the table's first version, or ends before
   its last load, is rejected and the table stays as it was. loadx cannot see a snapshot missing
   in between.
+- **Include every key.** A key that no snapshot holds is removed from the table with its
+  history. Set [`max_delete_fraction`](../load/scd2.md#guard-against-incomplete-snapshots) to
+  limit how many, for example `0` for none.
+- **Use the same options as before**, such as `validity_end` and `open_end_date`.
 - **Keep the date on every row.** Each key can have one row per date.
 - **Use complete snapshots.** A key missing from one is closed as deleted on that date. For an
   archive of changed rows only, use [`SourceType.INCREMENTAL`](../load/scd2.md#partial-snapshots).

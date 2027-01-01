@@ -8,7 +8,7 @@ from uuid import uuid4
 import pyspark.sql.functions as f
 from pyspark.sql.types import DateType, TimestampNTZType, TimestampType
 
-from loadx.exceptions import DataValidationError
+from loadx.exceptions import ConfigurationError, DataValidationError
 from loadx.plan import INSERT, UPDATE, with_change_type
 from loadx.scd2.config import UPSERT_FLAG_COLUMN
 from loadx.utils.delta import add_columns, quote_identifier, quote_table
@@ -110,8 +110,21 @@ def replace_history(
     added: list[StructField],
 ) -> RowCounts:
     """Replace every version in the table with `rows`, in one atomic write."""
+    _validate_same_schema(spark, rows.sparkSession)
     add_columns(spark, target_table, added)
     return overwrite(spark, rows, quote_table(target_table), None)
+
+
+def _validate_same_schema(spark: SparkSession, source: SparkSession) -> None:
+    """A DataFrame is written by its own session, which may resolve names elsewhere."""
+    if source is spark:
+        return
+    current = "SELECT current_catalog(), current_database()"
+    if spark.sql(current).first() != source.sql(current).first():
+        raise ConfigurationError(
+            "The source DataFrame belongs to another Spark session, which uses another "
+            "schema. Create the loader with the session of the DataFrame"
+        )
 
 
 def _stored_values(

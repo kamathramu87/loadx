@@ -86,7 +86,7 @@ out, except in overwrites, which count every row they replace.
 | SCD1 | New keys | Changed rows | 0 |
 | CDC with `load_scd1()` | New keys | Changed rows | Deleted rows |
 | Overwrite with `replace_where` | New rows | 0 | Replaced rows |
-| Overwrite of a whole table | New rows | 0 | Unknown |
+| Overwrite of a whole table, and SCD2 with `full_history` | New rows | 0 | Unknown |
 | Append | New rows | 0 | 0 |
 
 [^2]: Because the key changed or was deleted. With `enable_latest_record_flag`, a key that

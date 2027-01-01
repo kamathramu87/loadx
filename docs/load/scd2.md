@@ -34,7 +34,9 @@ loader.load(
 ```
 
 Here, a load fails with `DataValidationError` if more than 10% of the active keys disappear
-from one snapshot to the next. The check reads the source once more.
+from one snapshot to the next. The check reads the source once more. With
+[`full_history`](../guides/history-load.md), it also fails if more than 10% of the table's keys
+are in no snapshot at all.
 
 ## Partial snapshots
 

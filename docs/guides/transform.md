@@ -75,4 +75,4 @@ first.
 ## Options
 
 `transform()` takes `df_tgt` plus the [options of `load()`](../load/scd2.md#options), except
-`add_new_columns`. Signatures and types are in the [API reference](../api/scd2/loader.md).
+`add_new_columns` and `full_history`. Signatures and types are in the [API reference](../api/scd2/loader.md).

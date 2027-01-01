@@ -15,7 +15,7 @@ from loadx.exceptions import (
     EmptyDataExceptionError,
     OldDataExceptionError,
 )
-from loadx.scd2.delta import read_last_snapshot
+from loadx.scd2.delta import read_last_snapshot, record_last_snapshot
 
 # Key 1 changes on day 2. Key 2 is missing on day 3 and back on day 4.
 ROWS = [
@@ -175,6 +175,81 @@ def test_rejects_a_source_that_ends_too_early(spark, table, recorded):
 
 
 @pytest.mark.parametrize(
+    "options",
+    [
+        {"validity_end": "inclusive"},
+        {"validity_type": "date", "validity_end": "inclusive", "open_end_date": None},
+    ],
+    ids=str,
+)
+def test_an_inclusive_end_counts_as_the_next_day(spark, table, options):
+    load_daily(spark, table, days=[1, 2, 3], **options)
+    spark.sql(f"ALTER TABLE {table} UNSET TBLPROPERTIES ('loadx.last_snapshot_micros')")
+    with pytest.raises(OldDataExceptionError):
+        rebuild(spark, archive(spark, days=[1, 2]), table, **options)
+    rebuild(spark, archive(spark, days=[1, 2, 3]), table, **options)
+
+
+def test_a_deletion_counts_even_if_an_older_date_is_recorded(spark, table):
+    load_daily(spark, table, days=[1, 2])
+    recorded = read_last_snapshot(spark, table)
+    load_daily(spark, table, days=[3])
+    record_last_snapshot(spark, table, recorded)
+    with pytest.raises(OldDataExceptionError):
+        rebuild(spark, archive(spark, days=[1, 2]), table)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"validity_end": "inclusive"}, {"open_end_date": None}, {"validity_type": "date"}],
+    ids=str,
+)
+def test_rejects_other_options_than_the_table_has(spark, table, options):
+    load_daily(spark, table)
+    before = stored(spark, table)
+    with pytest.raises(DataValidationError):
+        rebuild(spark, archive(spark), table, **options)
+    assert stored(spark, table) == before
+
+
+def test_keys_without_any_snapshot(spark, table):
+    load_daily(spark, table)
+    only_first = archive(spark, [row for row in ROWS if row[0] == 1])
+    with pytest.raises(DataValidationError, match="1 of the 2 keys"):
+        rebuild(spark, only_first, table, max_delete_fraction=0)
+    rebuild(spark, only_first, table)
+    assert versions(spark, table) == [(1, "A", 1, 2), (1, "C", 2, 31)]
+
+
+@pytest.mark.parametrize("value", ["false", "true", None, 1])
+def test_full_history_must_be_a_boolean(spark, table, value):
+    with pytest.raises(ConfigurationError, match="full_history must be"):
+        SCD2Loader(spark).load(archive(spark), table, "id", full_history=value)
+
+
+def test_rejects_a_table_without_start_dates(spark, table):
+    load_daily(spark, table)
+    spark.sql(f"UPDATE {table} SET valid_from = NULL")
+    with pytest.raises(DataValidationError, match="no value in valid_from"):
+        rebuild(spark, archive(spark), table)
+
+
+def test_rejects_a_source_from_a_session_with_another_schema(spark, table):
+    load_daily(spark, table)
+    before = stored(spark, table)
+    schema = f"{table}_schema"
+    spark.sql(f"CREATE SCHEMA {schema}")
+    other = spark.newSession()
+    try:
+        other.sql(f"USE {schema}")
+        with pytest.raises(ConfigurationError, match="another Spark session"):
+            rebuild(spark, archive(other), table)
+    finally:
+        spark.sql(f"DROP SCHEMA {schema} CASCADE")
+    assert stored(spark, table) == before
+
+
+@pytest.mark.parametrize(
     ("rows", "options", "error"),
     [
         ([], {}, EmptyDataExceptionError),
@@ -217,7 +292,7 @@ def test_keeps_types_partitions_and_properties(spark, table):
     )
     spark.sql(f"DROP TABLE {unpartitioned}")
     # An archive read from files often has text or wider numbers.
-    df = archive(spark).selectExpr("CAST(id AS long) AS id", "city", "snapshot_date")
+    df = archive(spark).selectExpr("CAST(id AS string) AS id", "city", "snapshot_date")
     schema = [(c.name, c.dataType) for c in spark.table(table).schema]
     rebuild(spark, df, table)
     assert [(c.name, c.dataType) for c in spark.table(table).schema] == schema

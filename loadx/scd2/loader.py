@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pyspark.sql.functions as f
 
+from loadx.exceptions import ConfigurationError
 from loadx.plan import LoadPlan, replacement_preview
 from loadx.scd2 import transforms as t
 from loadx.scd2.config import (
@@ -189,7 +190,8 @@ class SCD2Loader:
 
         Creates a missing table using Delta and error-if-exists mode. For an
         existing table, updates U operations and inserts I operations using
-        business keys plus valid_from. No history or unchanged rows are deleted.
+        business keys plus valid_from. No history or unchanged rows are deleted,
+        unless full_history is set.
         Returns what the load wrote as a LoadSummary, with the complete table in its
         table attribute.
 
@@ -211,15 +213,17 @@ class SCD2Loader:
 
         With full_history, the source holds every snapshot, and the table is built from
         it again in one atomic write. This also adds history from before the table's
-        first snapshot. An existing table keeps its columns, types and properties, but
-        every row is replaced, so insert_date becomes the time of this load. To protect
-        the table, a source that starts after the table's first version raises
-        DataValidationError, and one that ends before its last load raises
-        OldDataExceptionError.
+        first snapshot, and corrects rows of any date. An existing table keeps its
+        columns, types and properties, but every row is replaced, so insert_date becomes
+        the time of this load. To protect the table, a source that starts after the
+        table's first version raises DataValidationError, and one that ends before its
+        last load raises OldDataExceptionError. Keys that the source lacks altogether
+        are removed, unless they are more than max_delete_fraction allows.
 
         Source values are converted to the types of the table's columns. A value that
         does not fit, such as 10.7 in an integer column, raises DataValidationError.
-        So does sending different rows for the date of the newest version.
+        So does sending different rows for the date of the newest version, unless
+        full_history is set.
 
         Requires a Delta-enabled Spark session (such as Databricks). Serialize
         writers to each dimension: transformation reads precede the atomic merge.
@@ -272,7 +276,8 @@ class SCD2Loader:
         Takes the same arguments and runs the same checks as `load()`. The column
         `_change_type` says what happens to each row: `insert` for a
         new version or `update` for an existing one, mostly to close it.
-        Unchanged rows are left out. `load()` works the rows out again, so it uses the
+        Unchanged rows are left out. With `full_history`, an existing table's rows are
+        all shown as `delete` and the new ones as `insert`. `load()` works the rows out again, so it uses the
         source as it is then.
         """
         return self._plan(
@@ -311,6 +316,11 @@ class SCD2Loader:
         validity_end: ValidityEnd | str,
         full_history: bool,
     ) -> LoadPlan:
+        # A job parameter is text, and the text "false" would count as true.
+        if not isinstance(full_history, bool):
+            raise ConfigurationError(
+                f"full_history must be True or False, got {full_history!r}"
+            )
         table = quote_table(target_table)
         config = SCD2Config.create(
             business_keys=business_keys,
@@ -369,7 +379,11 @@ class SCD2Loader:
         # Without rows, the target only sets the column types. Hashes must be made from
         # those, or the next load would find changes in every row.
         changes, source = self._process(df_src, target.limit(0), config)
-        t.validate_covers_target(source, target, config, last_snapshot)
+        if not target.isEmpty():
+            history = t.read_validity(target, config)
+            source_columns = self._source_columns(df_src, config)
+            t.validate_target(history, config, source_columns, allow_duplicates=True)
+            t.validate_replacement(changes, source, history, config, last_snapshot)
         rows = replacement_rows(self.spark, changes, target_table, target, config)
 
         def write() -> RowCounts:
