@@ -8,8 +8,8 @@
 **Load dimension tables with PySpark.** Hand loadx a DataFrame and a key. It creates the
 Delta table, works out what changed and merges it.
 
-[Documentation](https://kamathramu87.github.io/loadx/) ·
-[Quickstart](https://kamathramu87.github.io/loadx/quickstart/) ·
+[Documentation](https://www.ramukamath.com/loadx/) ·
+[Quickstart](https://www.ramukamath.com/loadx/quickstart/) ·
 [Changelog](https://github.com/kamathramu87/loadx/blob/main/HISTORY.md)
 
 ## Install
@@ -22,7 +22,7 @@ In a Databricks notebook, use `%pip install --no-deps loadx`, so that pip does n
 another Spark over the one Databricks provides.
 
 You need Python 3.11 or later, and PySpark 3.5 (from 3.5.6) or 4. See
-[installation](https://kamathramu87.github.io/loadx/installation/) for uv, Poetry and setting
+[installation](https://www.ramukamath.com/loadx/installation/) for uv, Poetry and setting
 up Delta outside Databricks.
 
 ## Use it
@@ -54,19 +54,19 @@ The first load creates the table. The second closes the old version and adds the
 
 | You want to | Use |
 |---|---|
-| Keep every version of a row | [`SCD2Loader`](https://kamathramu87.github.io/loadx/load/scd2/) |
-| Keep only the latest values | [`SCD1Loader`](https://kamathramu87.github.io/loadx/load/scd1/) |
-| Replace a table or a slice of it | [`OverwriteLoader`](https://kamathramu87.github.io/loadx/load/overwrite/) |
-| Add rows and keep the existing ones | [`AppendLoader`](https://kamathramu87.github.io/loadx/load/append/) |
-| Apply insert, update and delete records | [`CDCLoader`](https://kamathramu87.github.io/loadx/load/cdc/) |
-| Declare a table on a function | [`@loadx.table`](https://kamathramu87.github.io/loadx/load/declare/) |
-| Load the result of SQL files | [`run_sql_files()`](https://kamathramu87.github.io/loadx/guides/sql-files/) |
-| Write a load as SQL | [`generate_sql()`](https://kamathramu87.github.io/loadx/guides/generate-sql/) |
+| Keep every version of a row | [`SCD2Loader`](https://www.ramukamath.com/loadx/load/scd2/) |
+| Keep only the latest values | [`SCD1Loader`](https://www.ramukamath.com/loadx/load/scd1/) |
+| Replace a table or a slice of it | [`OverwriteLoader`](https://www.ramukamath.com/loadx/load/overwrite/) |
+| Add rows and keep the existing ones | [`AppendLoader`](https://www.ramukamath.com/loadx/load/append/) |
+| Apply insert, update and delete records | [`CDCLoader`](https://www.ramukamath.com/loadx/load/cdc/) |
+| Declare a table on a function | [`@loadx.table`](https://www.ramukamath.com/loadx/load/declare/) |
+| Load the result of SQL files | [`run_sql_files()`](https://www.ramukamath.com/loadx/guides/sql-files/) |
+| Write a load as SQL | [`generate_sql()`](https://www.ramukamath.com/loadx/guides/generate-sql/) |
 
 To try these in Databricks, open the
-[example notebooks](https://kamathramu87.github.io/loadx/examples/), one per scenario.
+[example notebooks](https://www.ramukamath.com/loadx/examples/), one per scenario.
 
 If a load fails, look up the error under
-[common problems](https://kamathramu87.github.io/loadx/reference/common-problems/). To work on
+[common problems](https://www.ramukamath.com/loadx/reference/common-problems/). To work on
 loadx itself, see
 [CONTRIBUTING.md](https://github.com/kamathramu87/loadx/blob/main/CONTRIBUTING.md).

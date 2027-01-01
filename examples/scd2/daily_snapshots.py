@@ -8,7 +8,7 @@
 # MAGIC `SCD2Loader` keeps every version of a row. Alice changes department, Bob leaves and comes back,
 # MAGIC and Carol joins.
 # MAGIC
-# MAGIC Docs: [Keep history](https://kamathramu87.github.io/loadx/load/scd2/)
+# MAGIC Docs: [Keep history](https://www.ramukamath.com/loadx/load/scd2/)
 
 # COMMAND ----------
 

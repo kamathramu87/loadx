@@ -7,7 +7,7 @@
 # MAGIC # Apply a change feed and keep every version
 # MAGIC `CDCLoader.load_scd2()` turns a list of inserts, updates and deletes into a table with history.
 # MAGIC
-# MAGIC Docs: [Change feed](https://kamathramu87.github.io/loadx/load/cdc/)
+# MAGIC Docs: [Change feed](https://www.ramukamath.com/loadx/load/cdc/)
 
 # COMMAND ----------
 

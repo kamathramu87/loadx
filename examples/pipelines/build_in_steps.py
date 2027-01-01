@@ -8,7 +8,7 @@
 # MAGIC Write each step of a transformation as a function that returns a DataFrame, in SQL or PySpark. The
 # MAGIC function under `@loadx.table` joins them. This is a good start for your own daily job.
 # MAGIC
-# MAGIC Docs: [Build a table in steps](https://kamathramu87.github.io/loadx/guides/steps/)
+# MAGIC Docs: [Build a table in steps](https://www.ramukamath.com/loadx/guides/steps/)
 
 # COMMAND ----------
 

@@ -10,7 +10,7 @@
 # MAGIC The progress is kept in a folder. By default the notebook makes a volume for it, which needs Unity
 # MAGIC Catalog. To use another folder, set `checkpoint_folder`.
 # MAGIC
-# MAGIC Docs: [Stream from a table](https://kamathramu87.github.io/loadx/load/cdc/#stream-from-a-table)
+# MAGIC Docs: [Stream from a table](https://www.ramukamath.com/loadx/load/cdc/#stream-from-a-table)
 
 # COMMAND ----------
 

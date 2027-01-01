@@ -7,7 +7,7 @@
 # MAGIC # Replace a whole table
 # MAGIC Use `OverwriteLoader` for a small table that always arrives complete.
 # MAGIC
-# MAGIC Docs: [Overwrite](https://kamathramu87.github.io/loadx/load/overwrite/)
+# MAGIC Docs: [Overwrite](https://www.ramukamath.com/loadx/load/overwrite/)
 
 # COMMAND ----------
 

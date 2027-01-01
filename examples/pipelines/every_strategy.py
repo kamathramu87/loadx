@@ -8,7 +8,7 @@
 # MAGIC The table's name, key and strategy sit next to the function that returns its rows. The same two
 # MAGIC batches are loaded here with each strategy, so you can compare the results.
 # MAGIC
-# MAGIC Docs: [Declare a table](https://kamathramu87.github.io/loadx/load/declare/)
+# MAGIC Docs: [Declare a table](https://www.ramukamath.com/loadx/load/declare/)
 
 # COMMAND ----------
 

@@ -8,7 +8,7 @@
 # MAGIC `SCD1Loader` keeps one row per key. Changed rows are updated, new keys are added, and keys missing
 # MAGIC from the source stay.
 # MAGIC
-# MAGIC Docs: [Update in place](https://kamathramu87.github.io/loadx/load/scd1/)
+# MAGIC Docs: [Update in place](https://www.ramukamath.com/loadx/load/scd1/)
 
 # COMMAND ----------
 

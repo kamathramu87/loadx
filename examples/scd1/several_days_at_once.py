@@ -7,7 +7,7 @@
 # MAGIC # Keep the latest values from several days
 # MAGIC The source holds more than one row per key. With `date_column`, the newest row of each key wins.
 # MAGIC
-# MAGIC Docs: [Load several snapshots at once](https://kamathramu87.github.io/loadx/load/scd1/#load-several-snapshots-at-once)
+# MAGIC Docs: [Load several snapshots at once](https://www.ramukamath.com/loadx/load/scd1/#load-several-snapshots-at-once)
 
 # COMMAND ----------
 

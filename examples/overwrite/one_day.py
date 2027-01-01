@@ -8,7 +8,7 @@
 # MAGIC With `replace_where`, only the rows that match a condition are replaced. Running the same load
 # MAGIC twice gives the same table, so this is a safe choice for a daily job.
 # MAGIC
-# MAGIC Docs: [Replace one slice](https://kamathramu87.github.io/loadx/load/overwrite/#replace-one-slice)
+# MAGIC Docs: [Replace one slice](https://www.ramukamath.com/loadx/load/overwrite/#replace-one-slice)
 
 # COMMAND ----------
 

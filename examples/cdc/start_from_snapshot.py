@@ -7,7 +7,7 @@
 # MAGIC # Start from a snapshot, continue with changes
 # MAGIC `SCD2Loader` loads the first complete snapshot. `CDCLoader.load_scd2()` then continues the same table.
 # MAGIC
-# MAGIC Docs: [Continue an existing table](https://kamathramu87.github.io/loadx/load/cdc/#continue-an-existing-table)
+# MAGIC Docs: [Continue an existing table](https://www.ramukamath.com/loadx/load/cdc/#continue-an-existing-table)
 
 # COMMAND ----------
 

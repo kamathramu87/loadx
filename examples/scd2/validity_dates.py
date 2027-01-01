@@ -8,7 +8,7 @@
 # MAGIC `validity_type` sets the type of `valid_from` and `valid_until`. `validity_end` says if a version
 # MAGIC ends on the day the next one starts, or one day earlier.
 # MAGIC
-# MAGIC Docs: [Dates, timestamps and overlap](https://kamathramu87.github.io/loadx/load/scd2/#dates-timestamps-and-overlap)
+# MAGIC Docs: [Dates, timestamps and overlap](https://www.ramukamath.com/loadx/load/scd2/#dates-timestamps-and-overlap)
 
 # COMMAND ----------
 

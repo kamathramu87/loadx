@@ -7,7 +7,7 @@
 # MAGIC # Copy a Delta table with its change data feed
 # MAGIC Delta can record every change to a table. loadx applies those records to another table.
 # MAGIC
-# MAGIC Docs: [Change feed](https://kamathramu87.github.io/loadx/load/cdc/)
+# MAGIC Docs: [Change feed](https://www.ramukamath.com/loadx/load/cdc/)
 
 # COMMAND ----------
 

@@ -7,7 +7,7 @@
 # MAGIC # Your own column names and end date
 # MAGIC Match the names that your other tables use.
 # MAGIC
-# MAGIC Docs: [Rename the added columns](https://kamathramu87.github.io/loadx/load/scd2/#rename-the-added-columns)
+# MAGIC Docs: [Rename the added columns](https://www.ramukamath.com/loadx/load/scd2/#rename-the-added-columns)
 
 # COMMAND ----------
 

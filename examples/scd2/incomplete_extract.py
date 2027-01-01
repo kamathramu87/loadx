@@ -8,7 +8,7 @@
 # MAGIC Every missing row would be closed as deleted. `max_delete_fraction` stops such a load before it
 # MAGIC writes anything.
 # MAGIC
-# MAGIC Docs: [Guard against incomplete snapshots](https://kamathramu87.github.io/loadx/load/scd2/#guard-against-incomplete-snapshots)
+# MAGIC Docs: [Guard against incomplete snapshots](https://www.ramukamath.com/loadx/load/scd2/#guard-against-incomplete-snapshots)
 
 # COMMAND ----------
 
