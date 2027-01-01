@@ -1,0 +1,48 @@
+name: Deploy example notebooks
+
+# Copies examples/ to the Databricks Free Edition workspace when a merge changes them, or
+# when started by hand. It runs no notebooks, so it uses none of the daily compute quota.
+# Pull requests never start it, so they never receive the credentials.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - examples/**
+      - .github/workflows/examples.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Every run writes to the same folder, so runs must not overlap.
+  group: databricks-examples
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Holds the three secrets, and limits which branches can use them.
+    environment: databricks-free
+
+    steps:
+      # Actions are pinned to commits because this job holds Databricks credentials.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Databricks CLI
+        uses: databricks/setup-cli@29d6ef6fff8633171b332ddf59dcf0989cb3c42f  # v1.33.0
+        with:
+          version: 1.33.0
+
+      - name: Copy the notebooks to the workspace
+        env:
+          # The address is a secret only to keep it out of the public logs.
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_AUTH_TYPE: oauth-m2m
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+        run: databricks workspace import-dir examples /Shared/loadx-examples --overwrite

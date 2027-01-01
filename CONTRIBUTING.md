@@ -158,6 +158,13 @@ The test tables go in the `workspace.default` schema and are dropped after each
 scenario. The workflow logs are public, so avoid printing account details in them. For
 a failed run, open the job in Databricks to see which scenario failed.
 
+## Example notebooks in the workspace
+
+The `Deploy example notebooks` workflow copies `examples/` to `/Shared/loadx-examples` in the same
+Free Edition workspace when a merge to `main` changes them. It uses the same credentials and runs
+no notebooks. It replaces changes made to the notebooks there, so clone a notebook before editing
+it. Notebooks that were renamed or deleted in the repository stay until you delete them by hand.
+
 ## Security checks and dependency updates
 
 The `Security` workflow runs on every pull request, on every merge and each Monday:
