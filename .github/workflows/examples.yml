@@ -1,8 +1,9 @@
-name: Deploy example notebooks
+name: Example notebooks
 
-# Copies examples/ to the Databricks Free Edition workspace when a merge changes them, or
-# when started by hand. It runs no notebooks, so it uses none of the daily compute quota.
-# Pull requests never start it, so they never receive the credentials.
+# Copies examples/ to the Databricks Free Edition workspace and runs them all there, when a
+# merge changes them or when started by hand. The notebooks install loadx from PyPI, as
+# users do, so merges that change only the library skip this. Pull requests never start it,
+# so they never receive the credentials.
 on:
   push:
     branches:
@@ -21,9 +22,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  run:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 75  # the one-time run stops itself after 60
     # Holds the three secrets, and limits which branches can use them.
     environment: databricks-free
 
@@ -38,11 +39,35 @@ jobs:
         with:
           version: 1.33.0
 
-      - name: Copy the notebooks to the workspace
+      - name: Copy the notebooks to the workspace and run them all once
         env:
           # The address is a secret only to keep it out of the public logs.
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_AUTH_TYPE: oauth-m2m
           DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
           DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
-        run: databricks workspace import-dir examples /Shared/loadx-examples --overwrite
+        # Prints only the result. The full answer names the account, and these logs are public.
+        run: |
+          databricks workspace import-dir examples /Shared/loadx-examples --overwrite
+          databricks jobs submit -o json --timeout 70m --json '{
+            "run_name": "loadx-examples",
+            "timeout_seconds": 3600,
+            "tasks": [{
+              "task_key": "run_all",
+              "notebook_task": {
+                "notebook_path": "/Shared/loadx-examples/run_all",
+                "base_parameters": {"schema": "workspace.loadx_examples_ci"}
+              },
+              "disable_auto_optimization": true
+            }]
+          }' > run.json || echo "::warning::The CLI stopped with an error"
+          result=$(jq -r '.state.result_state // "UNKNOWN"' run.json)
+          echo "Result: $result"
+          if [ "$result" != "SUCCESS" ]; then
+            task=$(jq -r '.tasks[0].run_id // empty' run.json)
+            if [ -n "$task" ]; then
+              databricks jobs get-run-output "$task" -o json | jq -r '.error // empty'
+            fi
+            echo "::error::Open the run loadx-examples in Databricks to see what failed."
+            exit 1
+          fi
