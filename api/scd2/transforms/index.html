@@ -1,0 +1,3684 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Load dimension tables with PySpark">
+      
+      
+      
+        <link rel="canonical" href="https://www.ramukamath.com/loadx/api/scd2/transforms/">
+      
+      
+        <link rel="prev" href="../config/">
+      
+      
+        <link rel="next" href="../sql/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/logo/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>SCD2 transforms - loadx</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/_mkdocstrings.css">
+    
+      <link rel="stylesheet" href="../../../stylesheets/fonts.css">
+    
+      <link rel="stylesheet" href="../../../stylesheets/site.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#transforms" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../.." title="loadx" class="md-header__button md-logo" aria-label="loadx" data-md-component="logo">
+      
+  <img src="../../../assets/logo/logo-light.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            loadx
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              SCD2 transforms
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/kamathramu87/loadx" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    kamathramu87/loadx
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="loadx" class="md-nav__button md-logo" aria-label="loadx" data-md-component="logo">
+      
+  <img src="../../../assets/logo/logo-light.svg" alt="logo">
+
+    </a>
+    loadx
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/kamathramu87/loadx" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    kamathramu87/loadx
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_1" id="__nav_1_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Introduction
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Databricks examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Load data
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Load data
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../load/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose a strategy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../load/scd2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Keep history (SCD2)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../load/scd1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Update in place (SCD1)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../load/overwrite/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overwrite
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../load/append/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Append
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../load/cdc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Change feed (CDC)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../load/declare/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Declare a table
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../guides/steps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Build a table in steps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../guides/sql-files/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run SQL files
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../guides/history-load/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Load past snapshots
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../guides/new-columns/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add new columns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../guides/generate-sql/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generate SQL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../guides/transform/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Merge rows yourself
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reference/common-problems/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Common problems
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reference/output-columns/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Output columns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reference/input-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Input validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../exceptions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Exceptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../loader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SCD2Loader
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SCD2 config
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SCD2 transforms
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SCD2 transforms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        transforms
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="transforms">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.SourceSummary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        SourceSummary
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.col" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        col
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.normalize_snapshot_dates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        normalize_snapshot_dates
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.snapshot_timestamp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        snapshot_timestamp
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.timestamp_expression" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        timestamp_expression
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_source_rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_source_rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validity_unit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validity_unit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_precision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_precision
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.fixed_snapshot_date" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fixed_snapshot_date
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_target" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_target
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_data_freshness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_data_freshness
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_replacement" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_replacement
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.open_end_timestamp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        open_end_timestamp
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.read_validity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        read_validity
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.write_validity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        write_validity
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_date_target" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_date_target
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.temporary_column" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        temporary_column
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.output_scd_columns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        output_scd_columns
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.active_versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        active_versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.process_deletions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        process_deletions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_deletions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_deletions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.clear_previous_latest_flags" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        clear_previous_latest_flags
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.build_changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        build_changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sql/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SQL generation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../scd1/loader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SCD1Loader
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../overwrite/loader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OverwriteLoader
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../append/loader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AppendLoader
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cdc/loader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CDCLoader
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../declarative/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    loadx.table
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sql_files/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    run_sql_files
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../summary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LoadSummary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        transforms
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="transforms">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.SourceSummary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        SourceSummary
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.col" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        col
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.normalize_snapshot_dates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        normalize_snapshot_dates
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.snapshot_timestamp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        snapshot_timestamp
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.timestamp_expression" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        timestamp_expression
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_source_rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_source_rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validity_unit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validity_unit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_precision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_precision
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.fixed_snapshot_date" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        fixed_snapshot_date
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_target" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_target
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_data_freshness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_data_freshness
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_replacement" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_replacement
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.open_end_timestamp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        open_end_timestamp
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.read_validity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        read_validity
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.write_validity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        write_validity
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_date_target" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_date_target
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.temporary_column" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        temporary_column
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.output_scd_columns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        output_scd_columns
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.active_versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        active_versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.process_deletions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        process_deletions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.validate_deletions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        validate_deletions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.clear_previous_latest_flags" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        clear_previous_latest_flags
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loadx.scd2.transforms.build_changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        build_changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="transforms">Transforms<a class="headerlink" href="#transforms" title="Permanent link">&para;</a></h1>
+
+
+<div class="doc doc-object doc-module">
+
+
+
+<h2 id="loadx.scd2.transforms" class="doc doc-heading">
+            <code>loadx.scd2.transforms</code>
+
+
+<a href="#loadx.scd2.transforms" class="headerlink" title="Permanent link">&para;</a></h2>
+
+    <div class="doc doc-contents first">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="loadx.scd2.transforms.SourceSummary" class="doc doc-heading">
+            <code>SourceSummary</code>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#loadx.scd2.transforms.SourceSummary" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+
+
+        <p>What one pass over the source finds, so that later steps need not read it again.</p>
+
+
+
+
+
+
+
+
+              <details class="mkdocstrings-source">
+                <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">220</span>
+<span class="normal">221</span>
+<span class="normal">222</span>
+<span class="normal">223</span>
+<span class="normal">224</span>
+<span class="normal">225</span>
+<span class="normal">226</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">SourceSummary</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""What one pass over the source finds, so that later steps need not read it again."""</span>
+
+    <span class="n">first_snapshot</span><span class="p">:</span> <span class="nb">int</span>  <span class="c1"># epoch microseconds</span>
+    <span class="n">last_snapshot</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">has_duplicates</span><span class="p">:</span> <span class="nb">bool</span>  <span class="c1"># exact copies of a row</span>
+</code></pre></div></td></tr></table></div>
+              </details>
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.col" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">col</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Column</span></code>
+
+<a href="#loadx.scd2.transforms.col" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Column with exactly this name; f.col would read a dot as a struct field.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">50</span>
+<span class="normal">51</span>
+<span class="normal">52</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">col</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Column</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Column with exactly this name; f.col would read a dot as a struct field."""</span>
+    <span class="k">return</span> <span class="n">f</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="n">quote_identifier</span><span class="p">(</span><span class="n">name</span><span class="p">))</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.normalize_snapshot_dates" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">normalize_snapshot_dates</span><span class="p">(</span><span class="n">df_src</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">date_column</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span></code>
+
+<a href="#loadx.scd2.transforms.normalize_snapshot_dates" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Normalize supported snapshot dates to Spark's TimestampType.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">169</span>
+<span class="normal">170</span>
+<span class="normal">171</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">normalize_snapshot_dates</span><span class="p">(</span><span class="n">df_src</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">date_column</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Normalize supported snapshot dates to Spark's TimestampType."""</span>
+    <span class="k">return</span> <span class="n">df_src</span><span class="o">.</span><span class="n">withColumn</span><span class="p">(</span><span class="n">date_column</span><span class="p">,</span> <span class="n">snapshot_timestamp</span><span class="p">(</span><span class="n">df_src</span><span class="p">,</span> <span class="n">date_column</span><span class="p">))</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.snapshot_timestamp" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">snapshot_timestamp</span><span class="p">(</span><span class="n">df_src</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">date_column</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Column</span></code>
+
+<a href="#loadx.scd2.transforms.snapshot_timestamp" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Validate the snapshot dates and return them as a timestamp expression.</p>
+<p>Reject unsupported types and malformed strings before null and duplicate-row
+validation, including with ANSI mode enabled.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">174</span>
+<span class="normal">175</span>
+<span class="normal">176</span>
+<span class="normal">177</span>
+<span class="normal">178</span>
+<span class="normal">179</span>
+<span class="normal">180</span>
+<span class="normal">181</span>
+<span class="normal">182</span>
+<span class="normal">183</span>
+<span class="normal">184</span>
+<span class="normal">185</span>
+<span class="normal">186</span>
+<span class="normal">187</span>
+<span class="normal">188</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">snapshot_timestamp</span><span class="p">(</span><span class="n">df_src</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">date_column</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Column</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Validate the snapshot dates and return them as a timestamp expression.</span>
+
+<span class="sd">    Reject unsupported types and malformed strings before null and duplicate-row</span>
+<span class="sd">    validation, including with ANSI mode enabled.</span>
+<span class="sd">    """</span>
+    <span class="n">normalized</span> <span class="o">=</span> <span class="n">timestamp_expression</span><span class="p">(</span><span class="n">df_src</span><span class="o">.</span><span class="n">schema</span><span class="p">,</span> <span class="n">date_column</span><span class="p">)</span>
+    <span class="k">if</span> <span class="p">(</span>
+        <span class="nb">isinstance</span><span class="p">(</span><span class="n">df_src</span><span class="o">.</span><span class="n">schema</span><span class="p">[</span><span class="n">date_column</span><span class="p">]</span><span class="o">.</span><span class="n">dataType</span><span class="p">,</span> <span class="n">StringType</span><span class="p">)</span>
+        <span class="ow">and</span> <span class="ow">not</span> <span class="n">df_src</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span>
+            <span class="n">col</span><span class="p">(</span><span class="n">date_column</span><span class="p">)</span><span class="o">.</span><span class="n">isNotNull</span><span class="p">()</span> <span class="o">&amp;</span> <span class="n">normalized</span><span class="o">.</span><span class="n">isNull</span><span class="p">()</span>
+        <span class="p">)</span><span class="o">.</span><span class="n">isEmpty</span><span class="p">()</span>
+    <span class="p">):</span>
+        <span class="k">raise</span> <span class="n">_unparsed_date_error</span><span class="p">(</span><span class="n">date_column</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">normalized</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.timestamp_expression" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">timestamp_expression</span><span class="p">(</span><span class="n">schema</span><span class="p">:</span> <span class="n">StructType</span><span class="p">,</span> <span class="n">date_column</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Column</span></code>
+
+<a href="#loadx.scd2.transforms.timestamp_expression" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>The snapshot date as a timestamp; strings that cannot be parsed become null.</p>
+<p>Accept dates, timestamps (with or without a time zone), and strings parsed
+by Spark's timestamp cast. Dates, naive strings and timestamp_ntz values
+use the session time zone.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">191</span>
+<span class="normal">192</span>
+<span class="normal">193</span>
+<span class="normal">194</span>
+<span class="normal">195</span>
+<span class="normal">196</span>
+<span class="normal">197</span>
+<span class="normal">198</span>
+<span class="normal">199</span>
+<span class="normal">200</span>
+<span class="normal">201</span>
+<span class="normal">202</span>
+<span class="normal">203</span>
+<span class="normal">204</span>
+<span class="normal">205</span>
+<span class="normal">206</span>
+<span class="normal">207</span>
+<span class="normal">208</span>
+<span class="normal">209</span>
+<span class="normal">210</span>
+<span class="normal">211</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">timestamp_expression</span><span class="p">(</span><span class="n">schema</span><span class="p">:</span> <span class="n">StructType</span><span class="p">,</span> <span class="n">date_column</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Column</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""The snapshot date as a timestamp; strings that cannot be parsed become null.</span>
+
+<span class="sd">    Accept dates, timestamps (with or without a time zone), and strings parsed</span>
+<span class="sd">    by Spark's timestamp cast. Dates, naive strings and timestamp_ntz values</span>
+<span class="sd">    use the session time zone.</span>
+<span class="sd">    """</span>
+    <span class="n">date_type</span> <span class="o">=</span> <span class="n">schema</span><span class="p">[</span><span class="n">date_column</span><span class="p">]</span><span class="o">.</span><span class="n">dataType</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span>
+        <span class="n">date_type</span><span class="p">,</span> <span class="n">DateType</span> <span class="o">|</span> <span class="n">TimestampType</span> <span class="o">|</span> <span class="n">TimestampNTZType</span> <span class="o">|</span> <span class="n">StringType</span>
+    <span class="p">):</span>
+        <span class="k">raise</span> <span class="n">DataValidationError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Snapshot date column </span><span class="si">{</span><span class="n">date_column</span><span class="si">!r}</span><span class="s2"> must be date, timestamp, "</span>
+            <span class="sa">f</span><span class="s2">"timestamp_ntz or string; got </span><span class="si">{</span><span class="n">date_type</span><span class="o">.</span><span class="n">simpleString</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">date_type</span><span class="p">,</span> <span class="n">TimestampType</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">col</span><span class="p">(</span><span class="n">date_column</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">date_type</span><span class="p">,</span> <span class="n">StringType</span><span class="p">):</span>
+        <span class="c1"># TRY_CAST returns null on parse failure regardless of ANSI settings.</span>
+        <span class="k">return</span> <span class="n">f</span><span class="o">.</span><span class="n">expr</span><span class="p">(</span><span class="sa">f</span><span class="s2">"try_cast(</span><span class="si">{</span><span class="n">quote_identifier</span><span class="p">(</span><span class="n">date_column</span><span class="p">)</span><span class="si">}</span><span class="s2"> AS TIMESTAMP_LTZ)"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">col</span><span class="p">(</span><span class="n">date_column</span><span class="p">)</span><span class="o">.</span><span class="n">cast</span><span class="p">(</span><span class="n">TimestampType</span><span class="p">())</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.validate_source_rows" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">validate_source_rows</span><span class="p">(</span><span class="n">df_src</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SourceSummary</span></code>
+
+<a href="#loadx.scd2.transforms.validate_source_rows" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Reject an empty source, unusable dates, null keys and conflicting rows.</p>
+<p>Rows conflict if they share business key + snapshot date but differ. Exact
+duplicate rows are allowed; they are collapsed later in the pipeline.</p>
+<p>Reads the source once, and only the keys and dates of it. Whole rows are compared
+in a second pass, only if some key has several rows for one date.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">229</span>
+<span class="normal">230</span>
+<span class="normal">231</span>
+<span class="normal">232</span>
+<span class="normal">233</span>
+<span class="normal">234</span>
+<span class="normal">235</span>
+<span class="normal">236</span>
+<span class="normal">237</span>
+<span class="normal">238</span>
+<span class="normal">239</span>
+<span class="normal">240</span>
+<span class="normal">241</span>
+<span class="normal">242</span>
+<span class="normal">243</span>
+<span class="normal">244</span>
+<span class="normal">245</span>
+<span class="normal">246</span>
+<span class="normal">247</span>
+<span class="normal">248</span>
+<span class="normal">249</span>
+<span class="normal">250</span>
+<span class="normal">251</span>
+<span class="normal">252</span>
+<span class="normal">253</span>
+<span class="normal">254</span>
+<span class="normal">255</span>
+<span class="normal">256</span>
+<span class="normal">257</span>
+<span class="normal">258</span>
+<span class="normal">259</span>
+<span class="normal">260</span>
+<span class="normal">261</span>
+<span class="normal">262</span>
+<span class="normal">263</span>
+<span class="normal">264</span>
+<span class="normal">265</span>
+<span class="normal">266</span>
+<span class="normal">267</span>
+<span class="normal">268</span>
+<span class="normal">269</span>
+<span class="normal">270</span>
+<span class="normal">271</span>
+<span class="normal">272</span>
+<span class="normal">273</span>
+<span class="normal">274</span>
+<span class="normal">275</span>
+<span class="normal">276</span>
+<span class="normal">277</span>
+<span class="normal">278</span>
+<span class="normal">279</span>
+<span class="normal">280</span>
+<span class="normal">281</span>
+<span class="normal">282</span>
+<span class="normal">283</span>
+<span class="normal">284</span>
+<span class="normal">285</span>
+<span class="normal">286</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">validate_source_rows</span><span class="p">(</span><span class="n">df_src</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SourceSummary</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Reject an empty source, unusable dates, null keys and conflicting rows.</span>
+
+<span class="sd">    Rows conflict if they share business key + snapshot date but differ. Exact</span>
+<span class="sd">    duplicate rows are allowed; they are collapsed later in the pipeline.</span>
+
+<span class="sd">    Reads the source once, and only the keys and dates of it. Whole rows are compared</span>
+<span class="sd">    in a second pass, only if some key has several rows for one date.</span>
+<span class="sd">    """</span>
+    <span class="n">date_column</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">date_column</span>
+    <span class="n">keys</span> <span class="o">=</span> <span class="p">[</span><span class="o">*</span><span class="n">config</span><span class="o">.</span><span class="n">business_keys</span><span class="p">,</span> <span class="n">date_column</span><span class="p">]</span>
+    <span class="n">snapshot_date</span> <span class="o">=</span> <span class="n">timestamp_expression</span><span class="p">(</span><span class="n">df_src</span><span class="o">.</span><span class="n">schema</span><span class="p">,</span> <span class="n">date_column</span><span class="p">)</span>
+    <span class="n">unparsed_column</span> <span class="o">=</span> <span class="n">temporary_column</span><span class="p">(</span><span class="n">keys</span><span class="p">,</span> <span class="s2">"_validation_unparsed"</span><span class="p">)</span>
+    <span class="n">count_column</span> <span class="o">=</span> <span class="n">temporary_column</span><span class="p">(</span><span class="n">keys</span><span class="p">,</span> <span class="s2">"_validation_count"</span><span class="p">)</span>
+    <span class="n">fraction_column</span> <span class="o">=</span> <span class="n">temporary_column</span><span class="p">(</span><span class="n">keys</span><span class="p">,</span> <span class="s2">"_validation_fraction"</span><span class="p">)</span>
+    <span class="n">unparsed</span> <span class="o">=</span> <span class="n">col</span><span class="p">(</span><span class="n">date_column</span><span class="p">)</span><span class="o">.</span><span class="n">isNotNull</span><span class="p">()</span> <span class="o">&amp;</span> <span class="n">snapshot_date</span><span class="o">.</span><span class="n">isNull</span><span class="p">()</span>
+    <span class="n">groups</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">df_src</span><span class="o">.</span><span class="n">select</span><span class="p">(</span>
+            <span class="o">*</span><span class="n">cols</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">business_keys</span><span class="p">),</span>
+            <span class="n">snapshot_date</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="n">date_column</span><span class="p">),</span>
+            <span class="n">unparsed</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="n">unparsed_column</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="o">.</span><span class="n">groupBy</span><span class="p">(</span><span class="o">*</span><span class="n">cols</span><span class="p">(</span><span class="n">keys</span><span class="p">))</span>
+        <span class="o">.</span><span class="n">agg</span><span class="p">(</span>
+            <span class="n">f</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="n">count_column</span><span class="p">),</span>
+            <span class="n">f</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">unparsed_column</span><span class="p">)</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="n">unparsed_column</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="o">.</span><span class="n">withColumn</span><span class="p">(</span><span class="n">fraction_column</span><span class="p">,</span> <span class="n">_is_too_precise</span><span class="p">(</span><span class="n">col</span><span class="p">(</span><span class="n">date_column</span><span class="p">),</span> <span class="n">config</span><span class="p">))</span>
+    <span class="p">)</span>
+    <span class="n">has_null</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">greatest</span><span class="p">(</span><span class="o">*</span><span class="p">[</span><span class="n">c</span><span class="o">.</span><span class="n">isNull</span><span class="p">()</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cols</span><span class="p">(</span><span class="n">keys</span><span class="p">)],</span> <span class="n">f</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="kc">False</span><span class="p">))</span>
+    <span class="n">stats</span> <span class="o">=</span> <span class="n">groups</span><span class="o">.</span><span class="n">agg</span><span class="p">(</span>
+        <span class="n">f</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">unparsed_column</span><span class="p">)</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"unparsed"</span><span class="p">),</span>
+        <span class="n">f</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">when</span><span class="p">(</span><span class="n">has_null</span><span class="p">,</span> <span class="n">f</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="n">count_column</span><span class="p">))</span><span class="o">.</span><span class="n">otherwise</span><span class="p">(</span><span class="mi">0</span><span class="p">))</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"null_rows"</span><span class="p">),</span>
+        <span class="n">f</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="n">count_column</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"repeated"</span><span class="p">),</span>
+        <span class="n">f</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">fraction_column</span><span class="p">)</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"too_precise"</span><span class="p">),</span>
+        <span class="n">_micros</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">col</span><span class="p">(</span><span class="n">date_column</span><span class="p">)))</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"first_snapshot"</span><span class="p">),</span>
+        <span class="n">_micros</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">col</span><span class="p">(</span><span class="n">date_column</span><span class="p">)))</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"last_snapshot"</span><span class="p">),</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="c1"># Without rows, every aggregate is null.</span>
+    <span class="k">if</span> <span class="n">stats</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">stats</span><span class="p">[</span><span class="s2">"null_rows"</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">EmptyDataExceptionError</span>
+    <span class="k">if</span> <span class="n">stats</span><span class="p">[</span><span class="s2">"unparsed"</span><span class="p">]:</span>
+        <span class="k">raise</span> <span class="n">_unparsed_date_error</span><span class="p">(</span><span class="n">date_column</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">stats</span><span class="p">[</span><span class="s2">"null_rows"</span><span class="p">]:</span>
+        <span class="k">raise</span> <span class="n">DataValidationError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">stats</span><span class="p">[</span><span class="s1">'null_rows'</span><span class="p">]</span><span class="si">}</span><span class="s2"> source row(s) have a null value in business keys or date_column </span><span class="si">{</span><span class="n">keys</span><span class="si">}</span><span class="s2">"</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">stats</span><span class="p">[</span><span class="s2">"too_precise"</span><span class="p">]:</span>
+        <span class="k">raise</span> <span class="n">_too_precise_error</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">stats</span><span class="p">[</span><span class="s2">"repeated"</span><span class="p">]:</span>
+        <span class="n">_reject_conflicting_rows</span><span class="p">(</span>
+            <span class="n">df_src</span><span class="o">.</span><span class="n">withColumn</span><span class="p">(</span><span class="n">date_column</span><span class="p">,</span> <span class="n">snapshot_date</span><span class="p">),</span> <span class="n">config</span><span class="p">,</span> <span class="n">keys</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">SourceSummary</span><span class="p">(</span>
+        <span class="n">first_snapshot</span><span class="o">=</span><span class="n">stats</span><span class="p">[</span><span class="s2">"first_snapshot"</span><span class="p">],</span>
+        <span class="n">last_snapshot</span><span class="o">=</span><span class="n">stats</span><span class="p">[</span><span class="s2">"last_snapshot"</span><span class="p">],</span>
+        <span class="n">has_duplicates</span><span class="o">=</span><span class="n">stats</span><span class="p">[</span><span class="s2">"repeated"</span><span class="p">],</span>
+    <span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.validity_unit" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">validity_unit</span><span class="p">(</span><span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span></code>
+
+<a href="#loadx.scd2.transforms.validity_unit" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Smallest step between two versions, or None if there is no limit.</p>
+<p>Versions closer together could not be told apart, or would end before they start.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">289</span>
+<span class="normal">290</span>
+<span class="normal">291</span>
+<span class="normal">292</span>
+<span class="normal">293</span>
+<span class="normal">294</span>
+<span class="normal">295</span>
+<span class="normal">296</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">validity_unit</span><span class="p">(</span><span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Smallest step between two versions, or None if there is no limit.</span>
+
+<span class="sd">    Versions closer together could not be told apart, or would end before they start.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">config</span><span class="o">.</span><span class="n">validity_type</span> <span class="o">==</span> <span class="n">ValidityType</span><span class="o">.</span><span class="n">DATE</span><span class="p">:</span>
+        <span class="k">return</span> <span class="s2">"day"</span>
+    <span class="k">return</span> <span class="s2">"second"</span> <span class="k">if</span> <span class="n">config</span><span class="o">.</span><span class="n">validity_end</span> <span class="o">==</span> <span class="n">ValidityEnd</span><span class="o">.</span><span class="n">INCLUSIVE</span> <span class="k">else</span> <span class="kc">None</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.validate_precision" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">validate_precision</span><span class="p">(</span><span class="n">df</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span></code>
+
+<a href="#loadx.scd2.transforms.validate_precision" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Reject dates that the validity columns cannot hold exactly.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">321</span>
+<span class="normal">322</span>
+<span class="normal">323</span>
+<span class="normal">324</span>
+<span class="normal">325</span>
+<span class="normal">326</span>
+<span class="normal">327</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">validate_precision</span><span class="p">(</span><span class="n">df</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Reject dates that the validity columns cannot hold exactly."""</span>
+    <span class="k">if</span> <span class="p">(</span>
+        <span class="n">validity_unit</span><span class="p">(</span><span class="n">config</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="ow">and</span> <span class="ow">not</span> <span class="n">df</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">_is_too_precise</span><span class="p">(</span><span class="n">col</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">date_column</span><span class="p">),</span> <span class="n">config</span><span class="p">))</span><span class="o">.</span><span class="n">isEmpty</span><span class="p">()</span>
+    <span class="p">):</span>
+        <span class="k">raise</span> <span class="n">_too_precise_error</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.fixed_snapshot_date" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">fixed_snapshot_date</span><span class="p">(</span><span class="n">schema</span><span class="p">:</span> <span class="n">StructType</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="n">SourceSummary</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Column</span></code>
+
+<a href="#loadx.scd2.transforms.fixed_snapshot_date" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>The snapshot date as a timestamp, with the value that was validated.</p>
+<p>Spark evaluates current_timestamp() again in every query. A later value than the
+validated one would look like a second snapshot, closing and reopening every key.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">330</span>
+<span class="normal">331</span>
+<span class="normal">332</span>
+<span class="normal">333</span>
+<span class="normal">334</span>
+<span class="normal">335</span>
+<span class="normal">336</span>
+<span class="normal">337</span>
+<span class="normal">338</span>
+<span class="normal">339</span>
+<span class="normal">340</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">fixed_snapshot_date</span><span class="p">(</span>
+    <span class="n">schema</span><span class="p">:</span> <span class="n">StructType</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="n">SourceSummary</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Column</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""The snapshot date as a timestamp, with the value that was validated.</span>
+
+<span class="sd">    Spark evaluates current_timestamp() again in every query. A later value than the</span>
+<span class="sd">    validated one would look like a second snapshot, closing and reopening every key.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">source</span><span class="o">.</span><span class="n">first_snapshot</span> <span class="o">==</span> <span class="n">source</span><span class="o">.</span><span class="n">last_snapshot</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">f</span><span class="o">.</span><span class="n">timestamp_micros</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="n">source</span><span class="o">.</span><span class="n">last_snapshot</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">timestamp_expression</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">config</span><span class="o">.</span><span class="n">date_column</span><span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.validate_target" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">validate_target</span><span class="p">(</span><span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span> <span class="n">source_columns</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="o">*</span><span class="p">,</span> <span class="n">allow_duplicates</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span></code>
+
+<a href="#loadx.scd2.transforms.validate_target" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Reject a target that lacks columns or was written with other options.</p>
+<p>With <code>allow_duplicates</code>, a key may have several active rows, because replacing the
+table repairs that.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">365</span>
+<span class="normal">366</span>
+<span class="normal">367</span>
+<span class="normal">368</span>
+<span class="normal">369</span>
+<span class="normal">370</span>
+<span class="normal">371</span>
+<span class="normal">372</span>
+<span class="normal">373</span>
+<span class="normal">374</span>
+<span class="normal">375</span>
+<span class="normal">376</span>
+<span class="normal">377</span>
+<span class="normal">378</span>
+<span class="normal">379</span>
+<span class="normal">380</span>
+<span class="normal">381</span>
+<span class="normal">382</span>
+<span class="normal">383</span>
+<span class="normal">384</span>
+<span class="normal">385</span>
+<span class="normal">386</span>
+<span class="normal">387</span>
+<span class="normal">388</span>
+<span class="normal">389</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">validate_target</span><span class="p">(</span>
+    <span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span>
+    <span class="n">source_columns</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">allow_duplicates</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Reject a target that lacks columns or was written with other options.</span>
+
+<span class="sd">    With `allow_duplicates`, a key may have several active rows, because replacing the</span>
+<span class="sd">    table repairs that.</span>
+<span class="sd">    """</span>
+    <span class="n">required</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="o">*</span><span class="n">source_columns</span><span class="p">,</span>
+        <span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span><span class="o">.</span><span class="n">valid_from</span><span class="p">,</span>
+        <span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span><span class="o">.</span><span class="n">valid_until</span><span class="p">,</span>
+    <span class="p">]</span>
+    <span class="k">if</span> <span class="n">config</span><span class="o">.</span><span class="n">enable_latest_record_flag</span><span class="p">:</span>
+        <span class="n">required</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">([</span><span class="o">*</span><span class="n">required</span><span class="p">,</span> <span class="o">*</span><span class="n">output_scd_columns</span><span class="p">(</span><span class="n">config</span><span class="p">)]))</span>
+    <span class="n">missing</span> <span class="o">=</span> <span class="p">[</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">required</span> <span class="k">if</span> <span class="n">c</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">df_tgt</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">missing</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">DataValidationError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Target DataFrame is missing columns: </span><span class="si">{</span><span class="n">missing</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">_validate_target_open_end_date</span><span class="p">(</span><span class="n">df_tgt</span><span class="p">,</span> <span class="n">config</span><span class="p">)</span>
+
+    <span class="n">_validate_target_versions</span><span class="p">(</span><span class="n">df_tgt</span><span class="p">,</span> <span class="n">config</span><span class="p">,</span> <span class="n">allow_duplicates</span><span class="o">=</span><span class="n">allow_duplicates</span><span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.validate_data_freshness" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">validate_data_freshness</span><span class="p">(</span><span class="n">latest_snapshot</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span> <span class="n">last_loaded_snapshot</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span></code>
+
+<a href="#loadx.scd2.transforms.validate_data_freshness" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Reject a source older than the last snapshot known to be in the target.</p>
+<p><code>valid_from</code> alone does not advance when a load only closes versions, so closed
+<code>valid_until</code> values count too. A load without any changes leaves no trace in the
+rows; only <code>last_loaded_snapshot</code> covers that case.</p>
+<p>Returns the latest <code>valid_from</code> and the last known snapshot in epoch microseconds.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">483</span>
+<span class="normal">484</span>
+<span class="normal">485</span>
+<span class="normal">486</span>
+<span class="normal">487</span>
+<span class="normal">488</span>
+<span class="normal">489</span>
+<span class="normal">490</span>
+<span class="normal">491</span>
+<span class="normal">492</span>
+<span class="normal">493</span>
+<span class="normal">494</span>
+<span class="normal">495</span>
+<span class="normal">496</span>
+<span class="normal">497</span>
+<span class="normal">498</span>
+<span class="normal">499</span>
+<span class="normal">500</span>
+<span class="normal">501</span>
+<span class="normal">502</span>
+<span class="normal">503</span>
+<span class="normal">504</span>
+<span class="normal">505</span>
+<span class="normal">506</span>
+<span class="normal">507</span>
+<span class="normal">508</span>
+<span class="normal">509</span>
+<span class="normal">510</span>
+<span class="normal">511</span>
+<span class="normal">512</span>
+<span class="normal">513</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">validate_data_freshness</span><span class="p">(</span>
+    <span class="n">latest_snapshot</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span>
+    <span class="n">last_loaded_snapshot</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Reject a source older than the last snapshot known to be in the target.</span>
+
+<span class="sd">    `valid_from` alone does not advance when a load only closes versions, so closed</span>
+<span class="sd">    `valid_until` values count too. A load without any changes leaves no trace in the</span>
+<span class="sd">    rows; only `last_loaded_snapshot` covers that case.</span>
+
+<span class="sd">    Returns the latest `valid_from` and the last known snapshot in epoch microseconds.</span>
+<span class="sd">    """</span>
+    <span class="n">row</span> <span class="o">=</span> <span class="n">df_tgt</span><span class="o">.</span><span class="n">agg</span><span class="p">(</span>
+        <span class="n">_micros</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">col</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span><span class="o">.</span><span class="n">valid_from</span><span class="p">)))</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"valid_from"</span><span class="p">),</span>
+        <span class="n">_micros</span><span class="p">(</span>
+            <span class="n">f</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">when</span><span class="p">(</span><span class="o">~</span><span class="n">is_active</span><span class="p">(</span><span class="n">config</span><span class="p">),</span> <span class="n">col</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span><span class="o">.</span><span class="n">valid_until</span><span class="p">)))</span>
+        <span class="p">)</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"closed"</span><span class="p">),</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">row</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">row</span><span class="p">[</span><span class="s2">"valid_from"</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">DataValidationError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Target has no value in </span><span class="si">{</span><span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span><span class="o">.</span><span class="n">valid_from</span><span class="si">}</span><span class="s2">"</span>
+        <span class="p">)</span>
+    <span class="n">known</span> <span class="o">=</span> <span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"valid_from"</span><span class="p">],</span> <span class="n">row</span><span class="p">[</span><span class="s2">"closed"</span><span class="p">],</span> <span class="n">last_loaded_snapshot</span><span class="p">)</span>
+    <span class="n">last_snapshot</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">value</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">known</span> <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">latest_snapshot</span> <span class="o">&lt;</span> <span class="n">last_snapshot</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">OldDataExceptionError</span><span class="p">(</span>
+            <span class="n">_format_micros</span><span class="p">(</span><span class="n">latest_snapshot</span><span class="p">),</span> <span class="n">_format_micros</span><span class="p">(</span><span class="n">last_snapshot</span><span class="p">)</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">row</span><span class="p">[</span><span class="s2">"valid_from"</span><span class="p">],</span> <span class="n">last_snapshot</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.validate_replacement" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">validate_replacement</span><span class="p">(</span><span class="n">changes</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="n">SourceSummary</span><span class="p">,</span> <span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span> <span class="n">last_loaded_snapshot</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span></code>
+
+<a href="#loadx.scd2.transforms.validate_replacement" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Reject a new history that would lose part of the one it replaces.</p>
+<p><code>changes</code> is the new history, and <code>df_tgt</code> the old one after <code>read_validity</code>.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">516</span>
+<span class="normal">517</span>
+<span class="normal">518</span>
+<span class="normal">519</span>
+<span class="normal">520</span>
+<span class="normal">521</span>
+<span class="normal">522</span>
+<span class="normal">523</span>
+<span class="normal">524</span>
+<span class="normal">525</span>
+<span class="normal">526</span>
+<span class="normal">527</span>
+<span class="normal">528</span>
+<span class="normal">529</span>
+<span class="normal">530</span>
+<span class="normal">531</span>
+<span class="normal">532</span>
+<span class="normal">533</span>
+<span class="normal">534</span>
+<span class="normal">535</span>
+<span class="normal">536</span>
+<span class="normal">537</span>
+<span class="normal">538</span>
+<span class="normal">539</span>
+<span class="normal">540</span>
+<span class="normal">541</span>
+<span class="normal">542</span>
+<span class="normal">543</span>
+<span class="normal">544</span>
+<span class="normal">545</span>
+<span class="normal">546</span>
+<span class="normal">547</span>
+<span class="normal">548</span>
+<span class="normal">549</span>
+<span class="normal">550</span>
+<span class="normal">551</span>
+<span class="normal">552</span>
+<span class="normal">553</span>
+<span class="normal">554</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">validate_replacement</span><span class="p">(</span>
+    <span class="n">changes</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span>
+    <span class="n">source</span><span class="p">:</span> <span class="n">SourceSummary</span><span class="p">,</span>
+    <span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span>
+    <span class="n">last_loaded_snapshot</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Reject a new history that would lose part of the one it replaces.</span>
+
+<span class="sd">    `changes` is the new history, and `df_tgt` the old one after `read_validity`.</span>
+<span class="sd">    """</span>
+    <span class="n">names</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span>
+    <span class="n">valid_from</span> <span class="o">=</span> <span class="n">col</span><span class="p">(</span><span class="n">names</span><span class="o">.</span><span class="n">valid_from</span><span class="p">)</span>
+    <span class="n">closed</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">when</span><span class="p">(</span><span class="o">~</span><span class="n">is_active</span><span class="p">(</span><span class="n">config</span><span class="p">),</span> <span class="n">col</span><span class="p">(</span><span class="n">names</span><span class="o">.</span><span class="n">valid_until</span><span class="p">))</span>
+    <span class="n">row</span> <span class="o">=</span> <span class="n">df_tgt</span><span class="o">.</span><span class="n">agg</span><span class="p">(</span>
+        <span class="n">f</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"rows"</span><span class="p">),</span>
+        <span class="n">_micros</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">valid_from</span><span class="p">))</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"first"</span><span class="p">),</span>
+        <span class="n">_micros</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">valid_from</span><span class="p">))</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"last"</span><span class="p">),</span>
+        <span class="n">_micros</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">closed</span><span class="p">))</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"closed"</span><span class="p">),</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">row</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">row</span><span class="p">[</span><span class="s2">"rows"</span><span class="p">]:</span>
+        <span class="k">return</span>
+    <span class="k">if</span> <span class="n">row</span><span class="p">[</span><span class="s2">"first"</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">DataValidationError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Target has no value in </span><span class="si">{</span><span class="n">names</span><span class="o">.</span><span class="n">valid_from</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">source</span><span class="o">.</span><span class="n">first_snapshot</span> <span class="o">&gt;</span> <span class="n">row</span><span class="p">[</span><span class="s2">"first"</span><span class="p">]:</span>
+        <span class="k">raise</span> <span class="n">DataValidationError</span><span class="p">(</span>
+            <span class="s2">"full_history replaces the whole table, but the source starts at "</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">_format_micros</span><span class="p">(</span><span class="n">source</span><span class="o">.</span><span class="n">first_snapshot</span><span class="p">)</span><span class="si">}</span><span class="s2"> and the table at "</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">_format_micros</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s1">'first'</span><span class="p">])</span><span class="si">}</span><span class="s2">, so older versions would be lost. Pass "</span>
+            <span class="s2">"every snapshot, or load without full_history to add new ones"</span>
+        <span class="p">)</span>
+    <span class="n">known</span> <span class="o">=</span> <span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"last"</span><span class="p">],</span> <span class="n">row</span><span class="p">[</span><span class="s2">"closed"</span><span class="p">],</span> <span class="n">last_loaded_snapshot</span><span class="p">)</span>
+    <span class="n">last</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">value</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">known</span> <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">source</span><span class="o">.</span><span class="n">last_snapshot</span> <span class="o">&lt;</span> <span class="n">last</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">OldDataExceptionError</span><span class="p">(</span>
+            <span class="n">_format_micros</span><span class="p">(</span><span class="n">source</span><span class="o">.</span><span class="n">last_snapshot</span><span class="p">),</span> <span class="n">_format_micros</span><span class="p">(</span><span class="n">last</span><span class="p">)</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">config</span><span class="o">.</span><span class="n">max_delete_fraction</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">_validate_kept_keys</span><span class="p">(</span><span class="n">changes</span><span class="p">,</span> <span class="n">df_tgt</span><span class="p">,</span> <span class="n">config</span><span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.open_end_timestamp" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">open_end_timestamp</span><span class="p">(</span><span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Column</span></code>
+
+<a href="#loadx.scd2.transforms.open_end_timestamp" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p><code>open_end_date</code> as a Spark timestamp.</p>
+<p>Spark converts naive datetime literals using the Python process time zone, so the
+same value would change with the machine. Casting text uses the session time zone,
+like snapshot dates.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">596</span>
+<span class="normal">597</span>
+<span class="normal">598</span>
+<span class="normal">599</span>
+<span class="normal">600</span>
+<span class="normal">601</span>
+<span class="normal">602</span>
+<span class="normal">603</span>
+<span class="normal">604</span>
+<span class="normal">605</span>
+<span class="normal">606</span>
+<span class="normal">607</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">open_end_timestamp</span><span class="p">(</span><span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Column</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""`open_end_date` as a Spark timestamp.</span>
+
+<span class="sd">    Spark converts naive datetime literals using the Python process time zone, so the</span>
+<span class="sd">    same value would change with the machine. Casting text uses the session time zone,</span>
+<span class="sd">    like snapshot dates.</span>
+<span class="sd">    """</span>
+    <span class="n">value</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">open_end_date</span>
+    <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="s2">"tzinfo"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">f</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">cast</span><span class="p">(</span><span class="n">TimestampType</span><span class="p">())</span>
+    <span class="c1"># str() also covers a plain date, which has no tzinfo.</span>
+    <span class="k">return</span> <span class="n">f</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">))</span><span class="o">.</span><span class="n">cast</span><span class="p">(</span><span class="n">TimestampType</span><span class="p">())</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.read_validity" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">read_validity</span><span class="p">(</span><span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span></code>
+
+<a href="#loadx.scd2.transforms.read_validity" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Convert a target's validity columns to the form the pipeline works with.</p>
+<p>There, both are timestamps and a version ends exactly when the next one starts.
+<code>write_validity</code> is the inverse.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">621</span>
+<span class="normal">622</span>
+<span class="normal">623</span>
+<span class="normal">624</span>
+<span class="normal">625</span>
+<span class="normal">626</span>
+<span class="normal">627</span>
+<span class="normal">628</span>
+<span class="normal">629</span>
+<span class="normal">630</span>
+<span class="normal">631</span>
+<span class="normal">632</span>
+<span class="normal">633</span>
+<span class="normal">634</span>
+<span class="normal">635</span>
+<span class="normal">636</span>
+<span class="normal">637</span>
+<span class="normal">638</span>
+<span class="normal">639</span>
+<span class="normal">640</span>
+<span class="normal">641</span>
+<span class="normal">642</span>
+<span class="normal">643</span>
+<span class="normal">644</span>
+<span class="normal">645</span>
+<span class="normal">646</span>
+<span class="normal">647</span>
+<span class="normal">648</span>
+<span class="normal">649</span>
+<span class="normal">650</span>
+<span class="normal">651</span>
+<span class="normal">652</span>
+<span class="normal">653</span>
+<span class="normal">654</span>
+<span class="normal">655</span>
+<span class="normal">656</span>
+<span class="normal">657</span>
+<span class="normal">658</span>
+<span class="normal">659</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_validity</span><span class="p">(</span><span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Convert a target's validity columns to the form the pipeline works with.</span>
+
+<span class="sd">    There, both are timestamps and a version ends exactly when the next one starts.</span>
+<span class="sd">    `write_validity` is the inverse.</span>
+<span class="sd">    """</span>
+    <span class="n">names</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span>
+    <span class="c1"># validate_target reports missing columns.</span>
+    <span class="k">if</span> <span class="n">has_default_validity</span><span class="p">(</span><span class="n">config</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="p">{</span>
+        <span class="n">names</span><span class="o">.</span><span class="n">valid_from</span><span class="p">,</span>
+        <span class="n">names</span><span class="o">.</span><span class="n">valid_until</span><span class="p">,</span>
+    <span class="p">}</span> <span class="o">&lt;=</span> <span class="nb">set</span><span class="p">(</span><span class="n">df_tgt</span><span class="o">.</span><span class="n">columns</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">df_tgt</span>
+    <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="n">names</span><span class="o">.</span><span class="n">valid_from</span><span class="p">,</span> <span class="n">names</span><span class="o">.</span><span class="n">valid_until</span><span class="p">):</span>
+        <span class="n">data_type</span> <span class="o">=</span> <span class="n">df_tgt</span><span class="o">.</span><span class="n">schema</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="o">.</span><span class="n">dataType</span>
+        <span class="n">supported</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="p">(</span><span class="n">DateType</span><span class="p">,)</span>
+            <span class="k">if</span> <span class="n">config</span><span class="o">.</span><span class="n">validity_type</span> <span class="o">==</span> <span class="n">ValidityType</span><span class="o">.</span><span class="n">DATE</span>
+            <span class="k">else</span> <span class="p">(</span><span class="n">TimestampType</span><span class="p">,</span> <span class="n">TimestampNTZType</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data_type</span><span class="p">,</span> <span class="n">supported</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="n">DataValidationError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Target column </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> is a </span><span class="si">{</span><span class="n">data_type</span><span class="o">.</span><span class="n">simpleString</span><span class="p">()</span><span class="si">}</span><span class="s2">, but "</span>
+                <span class="sa">f</span><span class="s2">"validity_type is </span><span class="si">{</span><span class="n">config</span><span class="o">.</span><span class="n">validity_type</span><span class="o">.</span><span class="n">value</span><span class="si">!r}</span><span class="s2">. Use the "</span>
+                <span class="s2">"validity_type the target was written with."</span>
+            <span class="p">)</span>
+    <span class="n">valid_until</span> <span class="o">=</span> <span class="n">col</span><span class="p">(</span><span class="n">names</span><span class="o">.</span><span class="n">valid_until</span><span class="p">)</span>
+    <span class="n">open_end</span> <span class="o">=</span> <span class="n">open_end_timestamp</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
+    <span class="n">next_start</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">_shift</span><span class="p">(</span><span class="n">valid_until</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">by_days</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">validity_type</span> <span class="o">==</span> <span class="n">ValidityType</span><span class="o">.</span><span class="n">DATE</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">config</span><span class="o">.</span><span class="n">validity_end</span> <span class="o">==</span> <span class="n">ValidityEnd</span><span class="o">.</span><span class="n">INCLUSIVE</span>
+        <span class="k">else</span> <span class="n">valid_until</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="n">df_tgt</span><span class="o">.</span><span class="n">withColumn</span><span class="p">(</span>
+        <span class="n">names</span><span class="o">.</span><span class="n">valid_until</span><span class="p">,</span>
+        <span class="n">f</span><span class="o">.</span><span class="n">when</span><span class="p">(</span>
+            <span class="n">valid_until</span><span class="o">.</span><span class="n">eqNullSafe</span><span class="p">(</span><span class="n">open_end</span><span class="o">.</span><span class="n">cast</span><span class="p">(</span><span class="n">_stored_type</span><span class="p">(</span><span class="n">config</span><span class="p">))),</span> <span class="n">open_end</span>
+        <span class="p">)</span><span class="o">.</span><span class="n">otherwise</span><span class="p">(</span><span class="n">next_start</span><span class="o">.</span><span class="n">cast</span><span class="p">(</span><span class="n">TimestampType</span><span class="p">())),</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">withColumn</span><span class="p">(</span><span class="n">names</span><span class="o">.</span><span class="n">valid_from</span><span class="p">,</span> <span class="n">col</span><span class="p">(</span><span class="n">names</span><span class="o">.</span><span class="n">valid_from</span><span class="p">)</span><span class="o">.</span><span class="n">cast</span><span class="p">(</span><span class="n">TimestampType</span><span class="p">()))</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.write_validity" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">write_validity</span><span class="p">(</span><span class="n">changes</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span></code>
+
+<a href="#loadx.scd2.transforms.write_validity" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Convert the validity columns to the configured type and end convention.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">662</span>
+<span class="normal">663</span>
+<span class="normal">664</span>
+<span class="normal">665</span>
+<span class="normal">666</span>
+<span class="normal">667</span>
+<span class="normal">668</span>
+<span class="normal">669</span>
+<span class="normal">670</span>
+<span class="normal">671</span>
+<span class="normal">672</span>
+<span class="normal">673</span>
+<span class="normal">674</span>
+<span class="normal">675</span>
+<span class="normal">676</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">write_validity</span><span class="p">(</span><span class="n">changes</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Convert the validity columns to the configured type and end convention."""</span>
+    <span class="k">if</span> <span class="n">has_default_validity</span><span class="p">(</span><span class="n">config</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">changes</span>
+    <span class="n">names</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span>
+    <span class="n">stored_type</span> <span class="o">=</span> <span class="n">_stored_type</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
+    <span class="n">valid_until</span> <span class="o">=</span> <span class="n">col</span><span class="p">(</span><span class="n">names</span><span class="o">.</span><span class="n">valid_until</span><span class="p">)</span><span class="o">.</span><span class="n">cast</span><span class="p">(</span><span class="n">stored_type</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">config</span><span class="o">.</span><span class="n">validity_end</span> <span class="o">==</span> <span class="n">ValidityEnd</span><span class="o">.</span><span class="n">INCLUSIVE</span><span class="p">:</span>
+        <span class="n">by_days</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">validity_type</span> <span class="o">==</span> <span class="n">ValidityType</span><span class="o">.</span><span class="n">DATE</span>
+        <span class="n">valid_until</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">when</span><span class="p">(</span><span class="n">is_active</span><span class="p">(</span><span class="n">config</span><span class="p">),</span> <span class="n">valid_until</span><span class="p">)</span><span class="o">.</span><span class="n">otherwise</span><span class="p">(</span>
+            <span class="n">_shift</span><span class="p">(</span><span class="n">valid_until</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">by_days</span><span class="o">=</span><span class="n">by_days</span><span class="p">)</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">changes</span><span class="o">.</span><span class="n">withColumn</span><span class="p">(</span><span class="n">names</span><span class="o">.</span><span class="n">valid_until</span><span class="p">,</span> <span class="n">valid_until</span><span class="p">)</span><span class="o">.</span><span class="n">withColumn</span><span class="p">(</span>
+        <span class="n">names</span><span class="o">.</span><span class="n">valid_from</span><span class="p">,</span> <span class="n">col</span><span class="p">(</span><span class="n">names</span><span class="o">.</span><span class="n">valid_from</span><span class="p">)</span><span class="o">.</span><span class="n">cast</span><span class="p">(</span><span class="n">stored_type</span><span class="p">)</span>
+    <span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.validate_date_target" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">validate_date_target</span><span class="p">(</span><span class="n">df</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span></code>
+
+<a href="#loadx.scd2.transforms.validate_date_target" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Reject times of day that a target with date columns would lose.</p>
+<p>Whole dates are fine there, even with validity_type "timestamp". Other
+combinations of target and configuration are left to <code>read_validity</code>.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">693</span>
+<span class="normal">694</span>
+<span class="normal">695</span>
+<span class="normal">696</span>
+<span class="normal">697</span>
+<span class="normal">698</span>
+<span class="normal">699</span>
+<span class="normal">700</span>
+<span class="normal">701</span>
+<span class="normal">702</span>
+<span class="normal">703</span>
+<span class="normal">704</span>
+<span class="normal">705</span>
+<span class="normal">706</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">validate_date_target</span><span class="p">(</span><span class="n">df</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Reject times of day that a target with date columns would lose.</span>
+
+<span class="sd">    Whole dates are fine there, even with validity_type "timestamp". Other</span>
+<span class="sd">    combinations of target and configuration are left to `read_validity`.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">has_default_validity</span><span class="p">(</span><span class="n">config</span><span class="p">)</span> <span class="ow">and</span> <span class="n">stores_dates</span><span class="p">(</span><span class="n">df_tgt</span><span class="p">,</span> <span class="n">config</span><span class="p">):</span>
+        <span class="n">date</span> <span class="o">=</span> <span class="n">col</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">date_column</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">df</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">date</span> <span class="o">!=</span> <span class="n">f</span><span class="o">.</span><span class="n">date_trunc</span><span class="p">(</span><span class="s2">"day"</span><span class="p">,</span> <span class="n">date</span><span class="p">))</span><span class="o">.</span><span class="n">isEmpty</span><span class="p">():</span>
+            <span class="k">raise</span> <span class="n">DataValidationError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">config</span><span class="o">.</span><span class="n">date_column</span><span class="si">}</span><span class="s2"> has a time of day, but the target stores "</span>
+                <span class="s2">"validity dates without one. Convert it to a date and use "</span>
+                <span class="s2">"validity_type 'date'."</span>
+            <span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.temporary_column" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">temporary_column</span><span class="p">(</span><span class="n">columns</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">prefix</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span></code>
+
+<a href="#loadx.scd2.transforms.temporary_column" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Choose an aggregation alias without shadowing a grouping column.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">716</span>
+<span class="normal">717</span>
+<span class="normal">718</span>
+<span class="normal">719</span>
+<span class="normal">720</span>
+<span class="normal">721</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">temporary_column</span><span class="p">(</span><span class="n">columns</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">prefix</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Choose an aggregation alias without shadowing a grouping column."""</span>
+    <span class="n">existing</span> <span class="o">=</span> <span class="p">{</span><span class="n">c</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">columns</span><span class="p">}</span>
+    <span class="k">while</span> <span class="n">prefix</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="ow">in</span> <span class="n">existing</span><span class="p">:</span>
+        <span class="n">prefix</span> <span class="o">+=</span> <span class="s2">"_"</span>
+    <span class="k">return</span> <span class="n">prefix</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.output_scd_columns" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">output_scd_columns</span><span class="p">(</span><span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span></code>
+
+<a href="#loadx.scd2.transforms.output_scd_columns" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>SCD2 columns emitted for this config, honouring optional flags and source type.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">724</span>
+<span class="normal">725</span>
+<span class="normal">726</span>
+<span class="normal">727</span>
+<span class="normal">728</span>
+<span class="normal">729</span>
+<span class="normal">730</span>
+<span class="normal">731</span>
+<span class="normal">732</span>
+<span class="normal">733</span>
+<span class="normal">734</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">output_scd_columns</span><span class="p">(</span><span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""SCD2 columns emitted for this config, honouring optional flags and source type."""</span>
+    <span class="k">return</span> <span class="p">[</span>
+        <span class="n">c</span>
+        <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span><span class="o">.</span><span class="n">column_list</span><span class="p">()</span>
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="n">config</span><span class="o">.</span><span class="n">enable_latest_record_flag</span>
+            <span class="ow">or</span> <span class="n">c</span> <span class="o">!=</span> <span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span><span class="o">.</span><span class="n">latest_record_flag</span>
+        <span class="p">)</span>
+        <span class="ow">and</span> <span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">source_type</span> <span class="o">==</span> <span class="s2">"full"</span> <span class="ow">or</span> <span class="n">c</span> <span class="o">!=</span> <span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span><span class="o">.</span><span class="n">delete_flag</span><span class="p">)</span>
+    <span class="p">]</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.active_versions" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">active_versions</span><span class="p">(</span><span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span> <span class="n">version_date</span><span class="p">:</span> <span class="n">Column</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span></code>
+
+<a href="#loadx.scd2.transforms.active_versions" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Active target rows in the pipeline's layout, dated <code>version_date</code>.</p>
+<p><code>version_date</code> may refer to <code>COL_ORIG_VALID_FROM</code>, the start of each version.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">753</span>
+<span class="normal">754</span>
+<span class="normal">755</span>
+<span class="normal">756</span>
+<span class="normal">757</span>
+<span class="normal">758</span>
+<span class="normal">759</span>
+<span class="normal">760</span>
+<span class="normal">761</span>
+<span class="normal">762</span>
+<span class="normal">763</span>
+<span class="normal">764</span>
+<span class="normal">765</span>
+<span class="normal">766</span>
+<span class="normal">767</span>
+<span class="normal">768</span>
+<span class="normal">769</span>
+<span class="normal">770</span>
+<span class="normal">771</span>
+<span class="normal">772</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">active_versions</span><span class="p">(</span>
+    <span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span> <span class="n">version_date</span><span class="p">:</span> <span class="n">Column</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Active target rows in the pipeline's layout, dated `version_date`.</span>
+
+<span class="sd">    `version_date` may refer to `COL_ORIG_VALID_FROM`, the start of each version.</span>
+<span class="sd">    """</span>
+    <span class="c1"># Targets of transform() may lack this column.</span>
+    <span class="n">insert_date</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span><span class="o">.</span><span class="n">insert_date</span>
+    <span class="n">orig_insert_date</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">col</span><span class="p">(</span><span class="n">insert_date</span><span class="p">)</span> <span class="k">if</span> <span class="n">insert_date</span> <span class="ow">in</span> <span class="n">df_tgt</span><span class="o">.</span><span class="n">columns</span> <span class="k">else</span> <span class="n">f</span><span class="o">.</span><span class="n">current_timestamp</span><span class="p">()</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="p">(</span>
+        <span class="n">active_target_rows</span><span class="p">(</span><span class="n">df_tgt</span><span class="p">,</span> <span class="n">config</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">withColumn</span><span class="p">(</span><span class="n">COL_ORIG_INSERT_DATE</span><span class="p">,</span> <span class="n">orig_insert_date</span><span class="o">.</span><span class="n">cast</span><span class="p">(</span><span class="n">TimestampType</span><span class="p">()))</span>
+        <span class="o">.</span><span class="n">withColumnRenamed</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span><span class="o">.</span><span class="n">valid_from</span><span class="p">,</span> <span class="n">COL_ORIG_VALID_FROM</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">withColumnRenamed</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span><span class="o">.</span><span class="n">valid_until</span><span class="p">,</span> <span class="n">COL_ORIG_VALID_UNTIL</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="o">*</span><span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span><span class="o">.</span><span class="n">column_list</span><span class="p">())</span>
+        <span class="o">.</span><span class="n">withColumn</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">date_column</span><span class="p">,</span> <span class="n">version_date</span><span class="p">)</span>
+    <span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.process_deletions" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">process_deletions</span><span class="p">(</span><span class="n">df</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="n">SourceSummary</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span></code>
+
+<a href="#loadx.scd2.transforms.process_deletions" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Add a <code>COL_DELETED</code> row at the first snapshot date that a key is missing from.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">913</span>
+<span class="normal">914</span>
+<span class="normal">915</span>
+<span class="normal">916</span>
+<span class="normal">917</span>
+<span class="normal">918</span>
+<span class="normal">919</span>
+<span class="normal">920</span>
+<span class="normal">921</span>
+<span class="normal">922</span>
+<span class="normal">923</span>
+<span class="normal">924</span>
+<span class="normal">925</span>
+<span class="normal">926</span>
+<span class="normal">927</span>
+<span class="normal">928</span>
+<span class="normal">929</span>
+<span class="normal">930</span>
+<span class="normal">931</span>
+<span class="normal">932</span>
+<span class="normal">933</span>
+<span class="normal">934</span>
+<span class="normal">935</span>
+<span class="normal">936</span>
+<span class="normal">937</span>
+<span class="normal">938</span>
+<span class="normal">939</span>
+<span class="normal">940</span>
+<span class="normal">941</span>
+<span class="normal">942</span>
+<span class="normal">943</span>
+<span class="normal">944</span>
+<span class="normal">945</span>
+<span class="normal">946</span>
+<span class="normal">947</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">process_deletions</span><span class="p">(</span>
+    <span class="n">df</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="n">SourceSummary</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Add a `COL_DELETED` row at the first snapshot date that a key is missing from."""</span>
+    <span class="n">date_col</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">date_column</span>
+    <span class="n">date</span> <span class="o">=</span> <span class="n">col</span><span class="p">(</span><span class="n">date_col</span><span class="p">)</span>
+    <span class="n">last_snapshot</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">timestamp_micros</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="n">source</span><span class="o">.</span><span class="n">last_snapshot</span><span class="p">))</span>
+
+    <span class="k">if</span> <span class="n">source</span><span class="o">.</span><span class="n">first_snapshot</span> <span class="o">==</span> <span class="n">source</span><span class="o">.</span><span class="n">last_snapshot</span><span class="p">:</span>
+        <span class="c1"># Any earlier rows are target versions, which all have one date.</span>
+        <span class="n">df</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">withColumn</span><span class="p">(</span>
+            <span class="n">COL_NEXT_DATE_AVAILABLE</span><span class="p">,</span> <span class="n">f</span><span class="o">.</span><span class="n">when</span><span class="p">(</span><span class="n">date</span> <span class="o">&lt;</span> <span class="n">last_snapshot</span><span class="p">,</span> <span class="n">last_snapshot</span><span class="p">)</span>
+        <span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">df</span> <span class="o">=</span> <span class="n">_with_next_snapshot_date</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">date_col</span><span class="p">)</span>
+
+    <span class="n">window</span> <span class="o">=</span> <span class="n">Window</span><span class="o">.</span><span class="n">partitionBy</span><span class="p">(</span><span class="o">*</span><span class="n">cols</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">business_keys</span><span class="p">))</span><span class="o">.</span><span class="n">orderBy</span><span class="p">(</span><span class="n">date</span><span class="p">)</span>
+    <span class="n">df</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">withColumn</span><span class="p">(</span><span class="n">COL_DATE_LEAD</span><span class="p">,</span> <span class="n">f</span><span class="o">.</span><span class="n">lead</span><span class="p">(</span><span class="n">date</span><span class="p">)</span><span class="o">.</span><span class="n">over</span><span class="p">(</span><span class="n">window</span><span class="p">))</span>
+    <span class="n">is_missing</span> <span class="o">=</span> <span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="n">COL_NEXT_DATE_AVAILABLE</span><span class="p">)</span> <span class="o">!=</span> <span class="n">f</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="n">COL_DATE_LEAD</span><span class="p">))</span> <span class="o">|</span> <span class="p">(</span>
+        <span class="n">f</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="n">COL_DATE_LEAD</span><span class="p">)</span><span class="o">.</span><span class="n">isNull</span><span class="p">()</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">date</span> <span class="o">!=</span> <span class="n">last_snapshot</span><span class="p">)</span>
+    <span class="p">)</span>
+
+    <span class="c1"># One pass that gives each row once or twice; a union would compute `df` twice.</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">event</span><span class="p">(</span><span class="n">event_date</span><span class="p">:</span> <span class="n">Column</span><span class="p">,</span> <span class="n">deleted</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Column</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">f</span><span class="o">.</span><span class="n">struct</span><span class="p">(</span><span class="n">event_date</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="n">date_col</span><span class="p">),</span> <span class="n">f</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="n">deleted</span><span class="p">)</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="n">COL_DELETED</span><span class="p">))</span>
+
+    <span class="n">row</span> <span class="o">=</span> <span class="n">event</span><span class="p">(</span><span class="n">date</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+    <span class="n">deletion</span> <span class="o">=</span> <span class="n">event</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="n">COL_NEXT_DATE_AVAILABLE</span><span class="p">),</span> <span class="kc">True</span><span class="p">)</span>
+    <span class="n">events</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">when</span><span class="p">(</span><span class="n">is_missing</span><span class="p">,</span> <span class="n">f</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">row</span><span class="p">,</span> <span class="n">deletion</span><span class="p">))</span><span class="o">.</span><span class="n">otherwise</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">row</span><span class="p">))</span>
+    <span class="n">others</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">c</span>
+        <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span>
+        <span class="k">if</span> <span class="n">c</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="n">date_col</span><span class="p">,</span> <span class="n">COL_NEXT_DATE_AVAILABLE</span><span class="p">,</span> <span class="n">COL_DATE_LEAD</span><span class="p">)</span>
+    <span class="p">]</span>
+    <span class="k">return</span> <span class="n">df</span><span class="o">.</span><span class="n">select</span><span class="p">(</span><span class="o">*</span><span class="n">cols</span><span class="p">(</span><span class="n">others</span><span class="p">),</span> <span class="n">f</span><span class="o">.</span><span class="n">inline</span><span class="p">(</span><span class="n">events</span><span class="p">))</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.validate_deletions" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">validate_deletions</span><span class="p">(</span><span class="n">df</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span></code>
+
+<a href="#loadx.scd2.transforms.validate_deletions" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Reject a snapshot that lacks too many of the keys in the one before it.</p>
+<p><code>df</code> holds the active target versions as one earlier snapshot, so the first new
+snapshot is compared with the table and later ones with each other.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">965</span>
+<span class="normal">966</span>
+<span class="normal">967</span>
+<span class="normal">968</span>
+<span class="normal">969</span>
+<span class="normal">970</span>
+<span class="normal">971</span>
+<span class="normal">972</span>
+<span class="normal">973</span>
+<span class="normal">974</span>
+<span class="normal">975</span>
+<span class="normal">976</span>
+<span class="normal">977</span>
+<span class="normal">978</span>
+<span class="normal">979</span>
+<span class="normal">980</span>
+<span class="normal">981</span>
+<span class="normal">982</span>
+<span class="normal">983</span>
+<span class="normal">984</span>
+<span class="normal">985</span>
+<span class="normal">986</span>
+<span class="normal">987</span>
+<span class="normal">988</span>
+<span class="normal">989</span>
+<span class="normal">990</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">validate_deletions</span><span class="p">(</span><span class="n">df</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Reject a snapshot that lacks too many of the keys in the one before it.</span>
+
+<span class="sd">    `df` holds the active target versions as one earlier snapshot, so the first new</span>
+<span class="sd">    snapshot is compared with the table and later ones with each other.</span>
+<span class="sd">    """</span>
+    <span class="n">limit</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">max_delete_fraction</span>
+    <span class="n">by_date</span> <span class="o">=</span> <span class="n">Window</span><span class="o">.</span><span class="n">orderBy</span><span class="p">(</span><span class="s2">"snapshot"</span><span class="p">)</span>
+    <span class="n">worst</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">df</span><span class="o">.</span><span class="n">groupBy</span><span class="p">(</span><span class="n">col</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">date_column</span><span class="p">)</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"snapshot"</span><span class="p">))</span>
+        <span class="o">.</span><span class="n">agg</span><span class="p">(</span>
+            <span class="n">f</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">when</span><span class="p">(</span><span class="o">~</span><span class="n">f</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="n">COL_DELETED</span><span class="p">),</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"present"</span><span class="p">),</span>
+            <span class="n">f</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">when</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="n">COL_DELETED</span><span class="p">),</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"missing"</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="o">.</span><span class="n">withColumn</span><span class="p">(</span><span class="s2">"before"</span><span class="p">,</span> <span class="n">f</span><span class="o">.</span><span class="n">lag</span><span class="p">(</span><span class="s2">"present"</span><span class="p">)</span><span class="o">.</span><span class="n">over</span><span class="p">(</span><span class="n">by_date</span><span class="p">))</span>
+        <span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="s2">"missing"</span><span class="p">)</span> <span class="o">/</span> <span class="n">f</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="s2">"before"</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">f</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">limit</span> <span class="ow">or</span> <span class="mi">0</span><span class="p">)))</span>
+        <span class="o">.</span><span class="n">select</span><span class="p">(</span><span class="n">_micros</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="s2">"snapshot"</span><span class="p">))</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"snapshot"</span><span class="p">),</span> <span class="s2">"missing"</span><span class="p">,</span> <span class="s2">"before"</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">orderBy</span><span class="p">(</span><span class="s2">"snapshot"</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">worst</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">DataValidationError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"The snapshot of </span><span class="si">{</span><span class="n">_format_micros</span><span class="p">(</span><span class="n">worst</span><span class="p">[</span><span class="s1">'snapshot'</span><span class="p">])</span><span class="si">}</span><span class="s2"> lacks "</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">worst</span><span class="p">[</span><span class="s1">'missing'</span><span class="p">]</span><span class="si">}</span><span class="s2"> of the </span><span class="si">{</span><span class="n">worst</span><span class="p">[</span><span class="s1">'before'</span><span class="p">]</span><span class="si">}</span><span class="s2"> keys active before it, more "</span>
+            <span class="sa">f</span><span class="s2">"than max_delete_fraction=</span><span class="si">{</span><span class="n">limit</span><span class="si">}</span><span class="s2"> allows. Check that it is complete."</span>
+        <span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.clear_previous_latest_flags" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">clear_previous_latest_flags</span><span class="p">(</span><span class="n">changes</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span></code>
+
+<a href="#loadx.scd2.transforms.clear_previous_latest_flags" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Clear the latest flag on closed versions of keys that reappear.</p>
+<p>Preserve the historical row's dates, attributes and audit metadata. Active
+versions already receive their flag update through the normal pipeline.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1074</span>
+<span class="normal">1075</span>
+<span class="normal">1076</span>
+<span class="normal">1077</span>
+<span class="normal">1078</span>
+<span class="normal">1079</span>
+<span class="normal">1080</span>
+<span class="normal">1081</span>
+<span class="normal">1082</span>
+<span class="normal">1083</span>
+<span class="normal">1084</span>
+<span class="normal">1085</span>
+<span class="normal">1086</span>
+<span class="normal">1087</span>
+<span class="normal">1088</span>
+<span class="normal">1089</span>
+<span class="normal">1090</span>
+<span class="normal">1091</span>
+<span class="normal">1092</span>
+<span class="normal">1093</span>
+<span class="normal">1094</span>
+<span class="normal">1095</span>
+<span class="normal">1096</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">clear_previous_latest_flags</span><span class="p">(</span>
+    <span class="n">changes</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Clear the latest flag on closed versions of keys that reappear.</span>
+
+<span class="sd">    Preserve the historical row's dates, attributes and audit metadata. Active</span>
+<span class="sd">    versions already receive their flag update through the normal pipeline.</span>
+<span class="sd">    """</span>
+    <span class="n">columns</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">scd_columns</span>
+    <span class="n">inserted_keys</span> <span class="o">=</span> <span class="n">changes</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="n">UPSERT_FLAG_COLUMN</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"I"</span><span class="p">)</span><span class="o">.</span><span class="n">select</span><span class="p">(</span>
+        <span class="o">*</span><span class="n">cols</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">business_keys</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">closed_latest</span> <span class="o">=</span> <span class="n">df_tgt</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span>
+        <span class="n">col</span><span class="p">(</span><span class="n">columns</span><span class="o">.</span><span class="n">latest_record_flag</span><span class="p">)</span> <span class="o">&amp;</span> <span class="o">~</span><span class="n">is_active</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">inserted_keys</span><span class="p">,</span> <span class="n">on</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">business_keys</span><span class="p">,</span> <span class="n">how</span><span class="o">=</span><span class="s2">"left_semi"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">config</span><span class="o">.</span><span class="n">date_column</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">closed_latest</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+        <span class="n">closed_latest</span> <span class="o">=</span> <span class="n">closed_latest</span><span class="o">.</span><span class="n">withColumn</span><span class="p">(</span>
+            <span class="n">config</span><span class="o">.</span><span class="n">date_column</span><span class="p">,</span> <span class="n">col</span><span class="p">(</span><span class="n">columns</span><span class="o">.</span><span class="n">valid_from</span><span class="p">)</span>
+        <span class="p">)</span>
+    <span class="n">updates</span> <span class="o">=</span> <span class="n">closed_latest</span><span class="o">.</span><span class="n">withColumn</span><span class="p">(</span>
+        <span class="n">columns</span><span class="o">.</span><span class="n">latest_record_flag</span><span class="p">,</span> <span class="n">f</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="kc">False</span><span class="p">)</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">withColumn</span><span class="p">(</span><span class="n">UPSERT_FLAG_COLUMN</span><span class="p">,</span> <span class="n">f</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="s2">"U"</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">changes</span><span class="o">.</span><span class="n">unionByName</span><span class="p">(</span><span class="n">updates</span><span class="o">.</span><span class="n">select</span><span class="p">(</span><span class="o">*</span><span class="n">cols</span><span class="p">(</span><span class="n">changes</span><span class="o">.</span><span class="n">columns</span><span class="p">)))</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="loadx.scd2.transforms.build_changes" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">build_changes</span><span class="p">(</span><span class="n">df</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span> <span class="n">source_columns</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span></code>
+
+<a href="#loadx.scd2.transforms.build_changes" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Turn dated rows marked with <code>COL_DELETED</code> into merge operations.</p>
+<p>A row with <code>COL_DELETED</code> set closes the version before it and is not output.
+<code>df_tgt</code> must come from <code>read_validity</code>.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>loadx/scd2/transforms.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1099</span>
+<span class="normal">1100</span>
+<span class="normal">1101</span>
+<span class="normal">1102</span>
+<span class="normal">1103</span>
+<span class="normal">1104</span>
+<span class="normal">1105</span>
+<span class="normal">1106</span>
+<span class="normal">1107</span>
+<span class="normal">1108</span>
+<span class="normal">1109</span>
+<span class="normal">1110</span>
+<span class="normal">1111</span>
+<span class="normal">1112</span>
+<span class="normal">1113</span>
+<span class="normal">1114</span>
+<span class="normal">1115</span>
+<span class="normal">1116</span>
+<span class="normal">1117</span>
+<span class="normal">1118</span>
+<span class="normal">1119</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_changes</span><span class="p">(</span>
+    <span class="n">df</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span>
+    <span class="n">df_tgt</span><span class="p">:</span> <span class="n">DataFrame</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">SCD2Config</span><span class="p">,</span>
+    <span class="n">source_columns</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Turn dated rows marked with `COL_DELETED` into merge operations.</span>
+
+<span class="sd">    A row with `COL_DELETED` set closes the version before it and is not output.</span>
+<span class="sd">    `df_tgt` must come from `read_validity`.</span>
+<span class="sd">    """</span>
+    <span class="n">window</span> <span class="o">=</span> <span class="n">Window</span><span class="o">.</span><span class="n">partitionBy</span><span class="p">(</span><span class="o">*</span><span class="n">cols</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">business_keys</span><span class="p">))</span><span class="o">.</span><span class="n">orderBy</span><span class="p">(</span>
+        <span class="n">col</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">date_column</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">df</span> <span class="o">=</span> <span class="n">apply_hash_columns</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">config</span><span class="p">,</span> <span class="n">source_columns</span><span class="p">)</span>
+    <span class="n">df</span> <span class="o">=</span> <span class="n">filter_for_changes</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">config</span><span class="p">,</span> <span class="n">window</span><span class="p">)</span>
+    <span class="n">df</span> <span class="o">=</span> <span class="n">add_support_columns</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">config</span><span class="p">)</span>
+    <span class="n">changes</span> <span class="o">=</span> <span class="n">finalize_output</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">config</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">df_tgt</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">config</span><span class="o">.</span><span class="n">enable_latest_record_flag</span><span class="p">:</span>
+        <span class="n">changes</span> <span class="o">=</span> <span class="n">clear_previous_latest_flags</span><span class="p">(</span><span class="n">changes</span><span class="p">,</span> <span class="n">df_tgt</span><span class="p">,</span> <span class="n">config</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">write_validity</span><span class="p">(</span><span class="n">changes</span><span class="p">,</span> <span class="n">config</span><span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../config/" class="md-footer__link md-footer__link--prev" aria-label="Previous: SCD2 config">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                SCD2 config
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../sql/" class="md-footer__link md-footer__link--next" aria-label="Next: SQL generation">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                SQL generation
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["content.code.copy", "content.tabs.link", "navigation.footer", "navigation.sections", "navigation.top", "search.highlight", "search.suggest", "toc.follow"], "search": "../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../../../javascripts/old-links.js"></script>
+      
+    
+  </body>
+</html>
