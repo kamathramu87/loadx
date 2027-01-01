@@ -59,7 +59,7 @@ def run(notebook):
     try:
         dbutils.notebook.run(f"./{notebook}", 1800, {"schema": schema})
     except Exception as error:  # keep going, to report every problem
-        result, problem = "FAILED", str(error)[:2000]
+        result, problem = "FAILED", str(error)[:2000] or "No message"
     else:
         result, problem = "PASSED", ""
     return notebook, result, round(monotonic() - started), problem
@@ -76,5 +76,5 @@ display(
 
 # COMMAND ----------
 
-failed = [notebook for notebook, result, _, _ in results if result == "FAILED"]
-assert not failed, f"These notebooks failed: {failed}"
+failed = [f"{notebook}: {error[:300]}" for notebook, _, _, error in results if error]
+assert not failed, "These notebooks failed:\n" + "\n".join(failed)

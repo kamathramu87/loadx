@@ -106,5 +106,5 @@ def test_run_all_reports_a_failed_notebook(spark, schema):
         if path == "./append/events":
             raise RuntimeError("broken")
 
-    with pytest.raises(AssertionError, match=r"failed: \['append/events'\]"):
+    with pytest.raises(AssertionError, match=r"failed:\nappend/events: broken$"):
         run(RUN_ALL, spark, {"schema": schema}, run_notebook)
