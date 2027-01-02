@@ -383,7 +383,7 @@ class SCD2Loader:
             history = t.read_validity(target, config)
             source_columns = self._source_columns(df_src, config)
             t.validate_target(history, config, source_columns, allow_duplicates=True)
-            t.validate_replacement(changes, source, history, config, last_snapshot)
+            t.validate_replacement(df_src, source, history, config, last_snapshot)
         rows = replacement_rows(self.spark, changes, target_table, target, config)
 
         def write() -> RowCounts:
@@ -427,7 +427,7 @@ class SCD2Loader:
                 df, df_tgt.schema, config.business_keys, skip=[config.date_column]
             )
         if has_target and df_tgt is not None:
-            df = t.handle_incremental_load(
+            df, source = t.handle_incremental_load(
                 df, df_tgt, config, source_columns, source, last_loaded_snapshot
             )
 

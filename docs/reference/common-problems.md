@@ -17,6 +17,7 @@ cause and run the load again.
 | `was already loaded with different rows` | That date already started new versions, and the rows sent now differ from the table. | Send the correction with a later snapshot date. |
 | A corrected row does not appear, and there is no error | Rows dated before the latest `valid_from` in the table are ignored. | Send the correction with a later snapshot date, or [rebuild the table](../guides/history-load.md#rebuild-a-table). |
 | `more than max_delete_fraction=... allows` | Too many keys are missing from the snapshot. | Check that the extract is complete. If the deletions are real, load once with a higher limit. |
+| `has other values than when the source was validated` | The snapshot dates of the source changed while it was loaded, for example because they are made from the current time. | Write the source to a table first, or use fixed dates. |
 | `has a time of day, but validity_type is 'date'` | Two snapshots on one day would get the same `valid_from`. | Pass whole dates: `df.withColumn("snapshot_date", f.to_date("snapshot_date"))`, or use timestamps. |
 | `has fractions of a second, but validity_end 'inclusive'` | Versions end one second before the next, so they need whole seconds. | Truncate: `f.date_trunc("second", "snapshot_date")`. |
 

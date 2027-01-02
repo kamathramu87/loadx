@@ -299,6 +299,125 @@ def test_output_name_checks_ignore_case(columns, message):
         validate_config(config)
 
 
+@pytest.mark.parametrize("days", [(1, 2, 3, 4), (2, 3, 4)])
+def test_a_history_is_read_once_to_compute_its_changes(spark, tmp_path, days):
+    """Collecting the snapshot dates from the rows doubled the cost of the load.
+
+    Ordering those dates also made Spark warn about a window without partitions.
+    """
+    schema = "id int, city string, snapshot_date string"
+    rows = [
+        (key, city, f"2024-01-0{day}")
+        for day, cities in enumerate(["AB", "A", "AC", "DC"], start=1)
+        for key, city in enumerate(cities)
+    ]
+    path = str(tmp_path / "source")
+    source = spark.createDataFrame(rows, schema)
+    source.filter(f.col("snapshot_date") >= f"2024-01-0{days[0]}").write.parquet(path)
+    target = None
+    if days[0] == 2:
+        first = spark.createDataFrame([r for r in rows if r[2] == "2024-01-01"], schema)
+        target = SCD2Loader(spark).transform(first, "id").drop("upsert_flag")
+    changes = SCD2Loader(spark).transform(spark.read.parquet(path), "id", df_tgt=target)
+    plan = changes._jdf.queryExecution().executedPlan().toString()
+    assert plan.count("FileScan parquet") == 1
+    assert "Exchange SinglePartition" not in plan
+    versions = [
+        (r.id, r.city, r.valid_from.day, r.valid_until.day, r.delete_flag)
+        for r in changes.collect()
+    ]
+    assert sorted(versions) == [
+        (0, "A", 1, 4, False),
+        (0, "D", 4, 31, False),
+        (1, "B", 1, 2, True),
+        (1, "C", 3, 31, False),
+    ]
+
+
+def dated(spark, *snapshots):
+    """One union of (keys, date expression) pairs."""
+    parts = [
+        spark.createDataFrame([(key,) for key in keys], "id string").withColumn(
+            "snapshot_date", f.expr(f"CAST({date} AS TIMESTAMP)")
+        )
+        for keys, date in snapshots
+    ]
+    df = parts[0]
+    for part in parts[1:]:
+        df = df.union(part)
+    return df
+
+
+def deleted(changes):
+    return sorted(r.id for r in changes.collect() if r.delete_flag)
+
+
+@pytest.mark.parametrize(
+    "snapshots",
+    [
+        [("AB", "'2024-01-01'"), ("A", "now()"), ("AB", "'2099-01-01'")],
+        [("AB", "'2024-01-01'"), ("A", "now()")],
+        [("AB", "'2024-01-01'"), ("AB", "'2024-01-02'"), ("A", "now()")],
+    ],
+)
+def test_the_current_time_can_be_one_of_several_snapshots(spark, snapshots):
+    """Spark evaluates it again after the source was validated."""
+    assert deleted(SCD2Loader(spark).transform(dated(spark, *snapshots), "id")) == ["B"]
+
+
+@pytest.mark.parametrize("earlier", [1, 2])
+def test_dates_that_change_after_validation_are_rejected(spark, earlier):
+    """Otherwise every key would look deleted."""
+    fixed = [("AB", f"'2024-01-0{day}'") for day in range(1, earlier + 1)]
+    source = dated(spark, *fixed, ("AB", "now() - INTERVAL 1 DAY"))
+    changes = SCD2Loader(spark).transform(source, "id")
+    with pytest.raises(Exception, match="other values than when the source"):
+        changes.collect()
+
+
+@pytest.mark.parametrize("limit", [10_000, 2])
+@pytest.mark.parametrize(
+    "dates",
+    [
+        [
+            "2024-01-01 00:00:00.000001",
+            "2024-01-01 00:00:00.000002",
+            "2024-01-01 00:00:00.000003",
+        ],
+        ["1900-01-01 00:00:00.5", "1969-12-31 23:59:59.999999", "1970-01-01 00:00:00"],
+        # Two different times that both read 02:30 in Amsterdam
+        [
+            "2024-10-27 00:30:00+00:00",
+            "2024-10-27 01:30:00+00:00",
+            "2024-10-28 00:00:00+00:00",
+        ],
+    ],
+)
+def test_exact_dates_of_deletions(spark, monkeypatch, dates, limit):
+    """B is missing from the second snapshot, with and without collected dates."""
+    monkeypatch.setattr("loadx.scd2.transforms.MAX_COLLECTED_SNAPSHOTS", limit)
+    zone = spark.conf.get("spark.sql.session.timeZone")
+    spark.conf.set("spark.sql.session.timeZone", "Europe/Amsterdam")
+    try:
+        first, second, third = (f"'{date}'" for date in dates)
+        source = dated(spark, ("AB", first), ("A", second), ("AB", third))
+        changes = SCD2Loader(spark).transform(source, "id")
+        to_micros = "unix_micros(CAST({} AS TIMESTAMP))"
+        rows = changes.filter("id = 'B'").selectExpr(
+            f"unix_micros(valid_from) = {to_micros.format(first)} AS starts_first",
+            f"unix_micros(valid_until) = {to_micros.format(second)} AS ends_second",
+            f"unix_micros(valid_from) = {to_micros.format(third)} AS starts_third",
+            "delete_flag",
+        )
+        assert sorted(map(tuple, rows.collect())) == [
+            (False, False, True, False),
+            (True, True, False, True),
+        ]
+        assert changes.filter("id = 'A'").count() == 1
+    finally:
+        spark.conf.set("spark.sql.session.timeZone", zone)
+
+
 def test_a_snapshot_is_read_once_to_compute_its_changes(spark, tmp_path):
     """Reading a large source again for each step dominated the load time."""
     path = str(tmp_path / "source")

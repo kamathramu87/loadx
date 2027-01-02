@@ -139,6 +139,7 @@ class TestValidation:
             spark.createDataFrame(rows, schema), config
         )
         assert summary.last_snapshot - summary.first_snapshot == day
+        assert summary.snapshots == (summary.first_snapshot, summary.last_snapshot)
         assert not summary.has_duplicates
         repeated = spark.createDataFrame([*rows, rows[0]], schema)
         assert transforms.validate_source_rows(repeated, config).has_duplicates
